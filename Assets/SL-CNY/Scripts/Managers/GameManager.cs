@@ -40,7 +40,9 @@ public class GameManager : MonoBehaviour
     internal bool isInFreeSpins;
     internal int freeSpinsRemaining;
     internal int freeSpinsUsed;
+    internal int freeSpinsTotalAwarded;
     internal bool waitingForFreeSpinStart;
+    internal bool isExitingFreeSpins;
 
     internal bool isInPickBonus;
     internal PickBonusResultData pendingPickBonusCompletion;
@@ -50,7 +52,7 @@ public class GameManager : MonoBehaviour
 
     private Coroutine spinCoroutine;
     private bool stopRequested;
-    private bool waitingForSpecialWin;
+    private bool waitingForSpecialWin = false;
 
     #region Initialization
 
@@ -59,6 +61,8 @@ public class GameManager : MonoBehaviour
         currentState = GameState.Initializing;
         currentSpinSpeed = SpinSpeed.Normal;
         waitingForFreeSpinStart = false;
+        isExitingFreeSpins = false;
+        freeSpinsTotalAwarded = 0;
         isInPickBonus = false;
         pendingPickBonusCompletion = null;
         isInitialized = false;
@@ -94,7 +98,7 @@ public class GameManager : MonoBehaviour
 
     internal void IncreaseBet()
     {
-        if (currentState != GameState.Idle || isAutoPlaying) return;
+        if (currentState != GameState.Idle || isAutoPlaying || isInFreeSpins || isExitingFreeSpins) return;
         if (gameConfig == null || gameConfig.availableBets == null || gameConfig.availableBets.Count == 0) return;
 
         int maxIndex = gameConfig.availableBets.Count - 1;
@@ -118,7 +122,7 @@ public class GameManager : MonoBehaviour
 
     internal void DecreaseBet()
     {
-        if (currentState != GameState.Idle || isAutoPlaying) return;
+        if (currentState != GameState.Idle || isAutoPlaying || isInFreeSpins || isExitingFreeSpins) return;
         if (gameConfig == null || gameConfig.availableBets == null || gameConfig.availableBets.Count == 0) return;
 
         int maxIndex = gameConfig.availableBets.Count - 1;
@@ -159,7 +163,7 @@ public class GameManager : MonoBehaviour
     
     internal void RequestSpin()
     {
-        if (waitingForFreeSpinStart || isInPickBonus) return;
+        if (waitingForFreeSpinStart || isExitingFreeSpins || isInPickBonus) return;
 
         if (currentState != GameState.Idle) return;
         if (!socketManager.isConnected) return;
@@ -325,6 +329,8 @@ public class GameManager : MonoBehaviour
                 };
             }
 
+            // TODO: Re-enable Big Win popup when needed
+            /*
             double totalPay = GetTotalPay();
             double multiplier = totalPay > 0 ? (lastResult.winAmount / totalPay) : 0;
 
@@ -336,6 +342,7 @@ public class GameManager : MonoBehaviour
                 StartCoroutine(TriggerWinPopupWithDelay(1.5f, lastResult));
             }
             else
+            */
             {
                 // For normal wins, trigger UI update immediately and enable controls
                 uiManager.OnSpinStopping(lastResult);
@@ -382,6 +389,8 @@ public class GameManager : MonoBehaviour
 
     private void OnWinAnimationComplete()
     {
+        // TODO: Re-enable with Big Win popup
+        /*
         if (lastResult != null)
         {
             double totalPay = GetTotalPay();
@@ -393,6 +402,7 @@ public class GameManager : MonoBehaviour
                 uiManager.OnSpinStopping(lastResult);
             }
         }
+        */
 
         StartCoroutine(ProcessSpecialFeaturesAfterWin());
     }
@@ -417,7 +427,7 @@ public class GameManager : MonoBehaviour
             yield break;
         }
 
-        if (lastResult != null && lastResult.pickBonusData != null && lastResult.pickBonusData.triggered && lastResult.pickBonusData.active && !lastResult.pickBonusData.isOver)
+        if (lastResult != null && lastResult.pickBonusData != null && lastResult.pickBonusData.triggered)
         {
             yield return StartCoroutine(DelayPickBonusTriggerResult());
             yield break;
@@ -427,6 +437,17 @@ public class GameManager : MonoBehaviour
         {
             yield return StartCoroutine(DelayScatterTriggerResult());
             yield break;
+        }
+
+        if (isInFreeSpins && lastResult != null)
+        {
+            int deltaSpins = lastResult.serverTotalSpins - freeSpinsTotalAwarded;
+            bool retriggered = (lastResult.freeSpinData != null && lastResult.freeSpinData.isTriggered) || deltaSpins > 0;
+            if (retriggered && deltaSpins > 0)
+            {
+                yield return StartCoroutine(DelayScatterRetriggerResult(deltaSpins));
+                yield break;
+            }
         }
 
         ResumeAfterSpecialFeature();
@@ -455,7 +476,47 @@ public class GameManager : MonoBehaviour
 
         // Wait for scatter hit animations to play
         yield return new WaitForSeconds(3.5f);
+        AudioManager.Instance?.Stop3UspinWinLineLoop();
+        slotView.KillWinTweens();
         ProcessSpinResult();
+    }
+
+    private IEnumerator DelayScatterRetriggerResult(int additionalSpins)
+    {
+        AudioManager.Instance?.Play3UspinWinLineLoop();
+        if (slotView != null)
+        {
+            slotView.AnimateAllScatters(4);
+        }
+
+        yield return new WaitForSeconds(2.5f);
+        AudioManager.Instance?.Stop3UspinWinLineLoop();
+
+        freeSpinsTotalAwarded += additionalSpins;
+        if (lastResult != null)
+        {
+            if (lastResult.serverTotalSpins > freeSpinsTotalAwarded)
+            {
+                freeSpinsTotalAwarded = lastResult.serverTotalSpins;
+            }
+            if (lastResult.freeSpinData != null)
+            {
+                lastResult.freeSpinData.isTriggered = false;
+            }
+        }
+
+        bool popupDone = false;
+        uiManager.OnFreeSpinsRetriggered(additionalSpins, freeSpinsUsed, freeSpinsTotalAwarded, () =>
+        {
+            popupDone = true;
+        });
+
+        yield return new WaitUntil(() => popupDone);
+        if (slotView != null)
+        {
+            slotView.KillWinTweens();
+        }
+        ResumeAfterSpecialFeature();
     }
 
     private IEnumerator DelayUSpinTriggerResult()
@@ -539,6 +600,10 @@ public class GameManager : MonoBehaviour
         {
             lastResult.pickBonusData.triggered = false;
         }
+        if (slotView != null)
+        {
+            slotView.KillWinTweens();
+        }
         ResumeAfterSpecialFeature();
     }
 
@@ -584,14 +649,7 @@ public class GameManager : MonoBehaviour
         {
             freeSpinsRemaining = result.serverSpinsRemaining;
             freeSpinsUsed = result.serverSpinsUsed;
-            int displayTotalSpins = result.serverTotalSpins;
-
-            if (result.uSpinData != null && result.uSpinData.triggered && result.uSpinData.freeGamesAwarded > 0)
-            {
-                // Defer adding the newly won free spins to total count until wheel spin completes and user presses Take!
-                displayTotalSpins -= result.uSpinData.freeGamesAwarded;
-                freeSpinsRemaining -= result.uSpinData.freeGamesAwarded;
-            }
+            int displayTotalSpins = freeSpinsTotalAwarded > 0 ? freeSpinsTotalAwarded : result.serverTotalSpins;
 
             uiManager.UpdateFreeSpinCount(freeSpinsUsed, displayTotalSpins);
         }
@@ -772,8 +830,10 @@ public class GameManager : MonoBehaviour
     private void StartFreeSpins(int spins)
     {
         isInFreeSpins = true;
+        isExitingFreeSpins = false;
         freeSpinsRemaining = spins;
         freeSpinsUsed = 0;
+        freeSpinsTotalAwarded = spins;
         waitingForFreeSpinStart = true;
         AudioManager.Instance?.PlayFreeSpinBg();
 
@@ -790,6 +850,12 @@ public class GameManager : MonoBehaviour
 
         uiManager.OnFreeSpinsStarted(spins);
 
+        currentState = GameState.Idle;
+    }
+
+    internal void OnFreeGameEnvironmentReady()
+    {
+        waitingForFreeSpinStart = false;
         currentState = GameState.Idle;
     }
 
@@ -822,12 +888,20 @@ public class GameManager : MonoBehaviour
 
     private void EndFreeSpins(double totalRoundWin, int totalSpinsUsed)
     {
-        isInFreeSpins = false;
+        isExitingFreeSpins = true;
         freeSpinsRemaining = 0;
         AudioManager.Instance?.PlayMainBg();
 
         uiManager.OnFreeSpinsEnded(totalRoundWin, totalSpinsUsed);
+    }
 
+    internal void CompleteFreeSpinsExit()
+    {
+        isInFreeSpins = false;
+        isExitingFreeSpins = false;
+        freeSpinsRemaining = 0;
+        freeSpinsUsed = 0;
+        freeSpinsTotalAwarded = 0;
         currentState = GameState.Idle;
     }
 
@@ -866,8 +940,12 @@ public class GameManager : MonoBehaviour
 
     internal double GetTotalPay()
     {
-        double divisor = (gameConfig != null && gameConfig.creditDivisor > 0) ? gameConfig.creditDivisor : 25;
-        return currentBetAmount * divisor;
+        if (gameConfig == null) return 0;
+
+        double lineCount = gameConfig.creditDivisor > 0
+            ? gameConfig.creditDivisor
+            : gameConfig.paylineCount;
+        return currentBetAmount * lineCount;
     }
 
     internal bool CanAffordBet()

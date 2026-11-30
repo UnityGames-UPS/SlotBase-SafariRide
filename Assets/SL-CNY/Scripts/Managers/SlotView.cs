@@ -1079,6 +1079,8 @@ public class SlotView : MonoBehaviour
         // No scale animations on symbol stop in Safari Ride
     }
 
+    private static readonly List<int> DefaultPickBonusTriggerIds = new List<int> { 11, 12 };
+
     internal void AnimateAllScatters(int loopCount)
     {
         if (currentDisplayMatrix == null) return;
@@ -1086,18 +1088,11 @@ public class SlotView : MonoBehaviour
         // Clear any individual hit animations before starting the collective one
         KillWinTweens();
 
-        int actualScatterId = gameManager?.gameConfig != null ? gameManager.gameConfig.scatterSymbolId : -1;
-        if (actualScatterId < 0) return;
-        
-        for (int col = 0; col < 5; col++)
+        List<int> scatterIds = gameManager?.gameConfig?.freeGameScatterSymbolIds;
+        HashSet<int> scatterPositions = CollectPositionsBySymbolIds(scatterIds);
+        if (scatterPositions.Count > 0)
         {
-            for (int row = 0; row < currentDisplayMatrix[col].Count; row++)
-            {
-                if (currentDisplayMatrix[col][row] == actualScatterId)
-                {
-                    AnimateSymbolSingleLoop(col, row, loopCount);
-                }
-            }
+            HighlightWinningPositions(scatterPositions);
         }
     }
 
@@ -1218,18 +1213,40 @@ public class SlotView : MonoBehaviour
         KillWinTweens();
         AudioManager.Instance?.PlayWinLinePhase1Start();
 
-        const int redStrawberrySymbolId = 11;
-        for (int col = 0; col < 5; col++)
+        HashSet<int> triggerPositions = CollectPickBonusTriggerPositions();
+        if (triggerPositions.Count > 0)
         {
-            if (col >= currentDisplayMatrix.Count) continue;
-            for (int row = 0; row < currentDisplayMatrix[col].Count; row++)
+            HighlightWinningPositions(triggerPositions);
+        }
+    }
+
+    private HashSet<int> CollectPickBonusTriggerPositions()
+    {
+        List<int> triggerIds = gameManager?.gameConfig?.pickBonusTriggerSymbolIds;
+        List<int> targetIds = (triggerIds != null && triggerIds.Count > 0) ? triggerIds : DefaultPickBonusTriggerIds;
+        return CollectPositionsBySymbolIds(targetIds);
+    }
+
+    private HashSet<int> CollectPositionsBySymbolIds(List<int> targetSymbolIds)
+    {
+        var positions = new HashSet<int>();
+        if (currentDisplayMatrix == null || targetSymbolIds == null || targetSymbolIds.Count == 0) return positions;
+
+        int rowLimit = (gameManager != null && gameManager.gameConfig != null) ? gameManager.gameConfig.rowCount : 3;
+
+        for (int col = 0; col < 5 && col < currentDisplayMatrix.Count; col++)
+        {
+            if (currentDisplayMatrix[col] == null) continue;
+            for (int row = 0; row < rowLimit && row < currentDisplayMatrix[col].Count; row++)
             {
-                if (currentDisplayMatrix[col][row] == redStrawberrySymbolId)
+                if (targetSymbolIds.Contains(currentDisplayMatrix[col][row]))
                 {
-                    EnableWinBox(col, row);
+                    positions.Add(row * 5 + col);
                 }
             }
         }
+
+        return positions;
     }
 
     private void AnimateSymbolSingleLoop(int column, int row, int loopCount = 1)
@@ -1363,6 +1380,16 @@ public class SlotView : MonoBehaviour
             }
         }
 
+        if (gameManager?.lastResult?.pickBonusData != null && gameManager.lastResult.pickBonusData.triggered)
+        {
+            HashSet<int> pickTriggerPositions = CollectPickBonusTriggerPositions();
+            if (pickTriggerPositions.Count > 0)
+            {
+                paylinePositionSets.Add(pickTriggerPositions);
+                allWinPositions.UnionWith(pickTriggerPositions);
+            }
+        }
+
         if (totalWinAmount <= 0 && gameManager != null && gameManager.lastResult != null)
         {
             totalWinAmount = gameManager.lastResult.winAmount;
@@ -1422,6 +1449,14 @@ public class SlotView : MonoBehaviour
 
         // Notify GameManager after Phase 1 so autoplay/free spins/popups/controls proceed normally
         onComplete?.Invoke();
+
+        // Hide Phase 2 winning symbol cycling during Free Spins and AutoPlay
+        if (gameManager != null && (gameManager.isInFreeSpins || gameManager.isAutoPlaying))
+        {
+            HidePhase1TotalWinText();
+            DisableAllOverlays();
+            yield break;
+        }
 
         // Phase 2: Cycle through individual winning paylines indefinitely until next spin
         if (paylinePositionSets.Count > 1)
@@ -1556,7 +1591,7 @@ public class SlotView : MonoBehaviour
     {
         if (phase1TotalWinText != null)
         {
-            phase1TotalWinText.text = totalWinAmount.ToString("0.###");
+            phase1TotalWinText.text = UIManager.ToSpriteNumber(totalWinAmount.ToString("0.###"));
             AnimateTextScaleAppear(phase1TotalWinText.transform);
         }
     }
@@ -1722,7 +1757,7 @@ public class SlotView : MonoBehaviour
         winTweens.Add(seq);
     }
 
-    private void KillWinTweens(bool stopCoroutine = true)
+    internal void KillWinTweens(bool stopCoroutine = true)
     {
         foreach (var tween in winTweens)
         {

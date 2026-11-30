@@ -45,7 +45,7 @@ public class ServerGameData
 {
     public List<List<int>> lines;
     public List<double> bets;
-    public double creditDivisor = 25; //not in safari ride server init
+    public double creditDivisor;
     public int totalLines;
 }
 
@@ -365,9 +365,13 @@ public class ServerMoneyBagResultDetail
 public class ServerFreeGamesResult
 {
     public bool triggered;
-    public int totalAwarded;
-    public int played;
-    public double totalFreeGamesWin;
+    public bool retriggered;
+    public int spinsAwarded;
+    public int maxFreeSpins;
+    public bool active;
+    public int spinsRemaining;
+    public int totalSpins;
+    public double totalWinCash;
 }
 
 [Serializable]
@@ -375,8 +379,12 @@ public class ServerPickBonusResult
 {
     public bool triggered;
     public bool active;
+    public int gridSize;
+    public int totalPicks;
     public int picksRemaining;
+    public int picksPlayed;
     public List<ServerPickBonusReveal> revealed;
+    public List<ServerPickBonusReveal> pickedCells;
     public Dictionary<string, int> counts;
     public double pickWinCash;
     public double totalBonusWin;
@@ -448,6 +456,8 @@ public class GameConfig
     public int maxWinMultiplier = 10000;
     public int minWinMultiplier = 10;
     public int initialFreeSpins = 12;
+    public List<int> freeGameScatterSymbolIds = new List<int>();
+    public List<int> pickBonusTriggerSymbolIds = new List<int>();
     public ExtraSpinsData extraSpinsData; // Keep to avoid compilation error in UI
 
     // uSpin
@@ -459,6 +469,7 @@ public class SymbolInfo
 {
     public int id;
     public string name;
+    public string description;
     public List<double> multipliers;
     public bool isWild;
     public bool isScatter;
@@ -581,7 +592,10 @@ public class PickBonusResultData
 {
     public bool triggered;
     public bool active;
+    public int gridSize;
+    public int totalPicks;
     public int picksRemaining;
+    public int picksPlayed;
     public List<PickBonusRevealData> revealed;
     public Dictionary<string, int> counts;
     public double pickWinCash;
@@ -650,15 +664,21 @@ public static class InitDataConverter
 {
     internal static GameConfig ConvertToGameConfig(InitData serverData)
     {
+        int resolvedPaylineCount = (serverData.gameData != null && serverData.gameData.totalLines > 0)
+            ? serverData.gameData.totalLines
+            : (serverData.gameData?.lines != null ? serverData.gameData.lines.Count : 0);
+
         var config = new GameConfig
         {
             reelCount = 5,
             rowCount = 3,
             symbolCount = serverData.uiData.paylines.symbols.Count,
-            paylineCount = serverData.gameData.totalLines,
+            paylineCount = resolvedPaylineCount,
             paylines = serverData.gameData.lines,
             availableBets = serverData.gameData.bets,
-            creditDivisor = (serverData.gameData != null && serverData.gameData.creditDivisor > 0) ? serverData.gameData.creditDivisor : 25,
+            creditDivisor = (serverData.gameData != null && serverData.gameData.creditDivisor > 0)
+                ? serverData.gameData.creditDivisor
+                : resolvedPaylineCount,
             symbols = new List<SymbolInfo>()
         };
 
@@ -668,6 +688,7 @@ public static class InitDataConverter
             {
                 id = serverSymbol.id,
                 name = serverSymbol.name,
+                description = serverSymbol.description,
                 multipliers = serverSymbol.multiplier ?? new List<double>(),
                 isWild = false,
                 isScatter = false,
@@ -695,11 +716,17 @@ public static class InitDataConverter
 
         if (serverData.features?.freeGames?.scatterSymbolIds != null)
         {
+            config.freeGameScatterSymbolIds = new List<int>(serverData.features.freeGames.scatterSymbolIds);
+            if (config.freeGameScatterSymbolIds.Count > 0)
+            {
+                config.scatterSymbolId = config.freeGameScatterSymbolIds[0];
+            }
             scatterIds.UnionWith(serverData.features.freeGames.scatterSymbolIds);
         }
 
         if (serverData.features?.pickBonus?.triggerSymbolIds != null)
         {
+            config.pickBonusTriggerSymbolIds = new List<int>(serverData.features.pickBonus.triggerSymbolIds);
             scatterIds.UnionWith(serverData.features.pickBonus.triggerSymbolIds);
         }
 
@@ -765,10 +792,11 @@ public static class InitDataConverter
         PickBonusResultData pickBonusData = null;
         if (serverPickBonus != null)
         {
+            var serverReveals = serverPickBonus.pickedCells ?? serverPickBonus.revealed;
             var revealedList = new List<PickBonusRevealData>();
-            if (serverPickBonus.revealed != null)
+            if (serverReveals != null)
             {
-                foreach (var entry in serverPickBonus.revealed)
+                foreach (var entry in serverReveals)
                 {
                     if (entry == null) continue;
                     revealedList.Add(new PickBonusRevealData
@@ -783,7 +811,10 @@ public static class InitDataConverter
             {
                 triggered = serverPickBonus.triggered,
                 active = serverPickBonus.active,
+                gridSize = serverPickBonus.gridSize,
+                totalPicks = serverPickBonus.totalPicks,
                 picksRemaining = serverPickBonus.picksRemaining,
+                picksPlayed = serverPickBonus.picksPlayed,
                 revealed = revealedList,
                 counts = serverPickBonus.counts ?? new Dictionary<string, int>(),
                 pickWinCash = serverPickBonus.pickWinCash,
@@ -793,6 +824,27 @@ public static class InitDataConverter
         }
 
         bool isPickBonusCompletionWithoutMatrix = pickBonusData != null && pickBonusData.isOver && (sourceMatrix == null || sourceMatrix.Count == 0);
+
+        var serverFreeGames = serverResponse.payload?.freeGames;
+        int spinsRemaining = 0;
+        int spinsUsed = 0;
+        int totalSpins = 0;
+        double totalRoundWin = 0;
+        bool isRoundOver = false;
+
+        if (serverFreeGames != null)
+        {
+            totalSpins = Math.Max(0, serverFreeGames.totalSpins);
+            spinsRemaining = Math.Max(0, serverFreeGames.spinsRemaining);
+            spinsUsed = Math.Max(0, totalSpins - spinsRemaining);
+            totalRoundWin = serverFreeGames.totalWinCash;
+            isRoundOver = serverResponse.payload.isRoundOver || (!serverFreeGames.active && totalSpins > 0 && spinsRemaining <= 0);
+        }
+        else if (serverResponse.payload != null)
+        {
+            isRoundOver = serverResponse.payload.isRoundOver;
+            totalRoundWin = serverResponse.payload.totalRoundWin;
+        }
 
         SpinResult result = new SpinResult
         {
@@ -814,10 +866,23 @@ public static class InitDataConverter
                 currentBetIndex = 0
             },
 
-            freeSpinData = null,
+            freeSpinData = (serverFreeGames != null && serverFreeGames.triggered)
+                ? new FreeSpinData
+                {
+                    isTriggered = true,
+                    spinsAwarded = serverFreeGames.spinsAwarded,
+                    remainingSpins = spinsRemaining,
+                    isBought = false
+                }
+                : null,
             scatterData = null,
             overlayScatterData = null,
             stickyWilds = null,
+            serverSpinsRemaining = spinsRemaining,
+            serverSpinsUsed = spinsUsed,
+            serverTotalSpins = totalSpins,
+            serverTotalRoundWin = totalRoundWin,
+            isRoundOver = isRoundOver,
             wildCoinMysteryData = mysteryData,
             uSpinData = null,
             moneyBagData = null,

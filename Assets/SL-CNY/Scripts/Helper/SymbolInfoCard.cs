@@ -138,37 +138,49 @@ public class SymbolInfoCard : MonoBehaviour
         }
 
         string symbolNameLower = symbolInfo != null ? (symbolInfo.name ?? "").ToLower() : "";
+        string symbolDescription = symbolInfo != null ? symbolInfo.description : null;
+        GameConfig config = gameManager != null ? gameManager.gameConfig : null;
 
-        // Check if special symbol: Wild (ID 1 Gold Coin, ID 16 Wild Yin Yang, ID 17 Wild Strawberry)
-        // Note: ID 10 is Green Gem (regular base symbol) and is NOT wild.
-        bool isWild = (symbolId == 1 || symbolId == 16 || symbolId == 17) ||
-                      (symbolInfo != null && symbolInfo.isWild) ||
+        // Current Safari Ride symbol IDs:
+        // Wilds: ID 1 (Coin), ID 12 (Gold Strawberry), ID 14 (Gold Berries), plus any wildRules from game:init (e.g., ID 0 Tiger if configured)
+        bool isWild = (symbolInfo != null && symbolInfo.isWild) ||
+                      symbolId == 1 || symbolId == 12 || symbolId == 14 ||
                       (symbolNameLower.Contains("wild") && symbolId != 10);
 
-        // Scatter: ID 11 (Red Strawberry) or ID 15 (Yin Yang)
-        bool isScatter = (symbolId == 11 || symbolId == 15) ||
-                         (symbolInfo != null && symbolInfo.isScatter) ||
-                         symbolNameLower.Contains("scatter");
+        // Free Spins Scatter: ID 15 (Yin Yang) or configured freeGameScatterSymbolIds
+        bool isFreeSpinScatter = (config != null && config.freeGameScatterSymbolIds != null && config.freeGameScatterSymbolIds.Contains(symbolId)) ||
+                                 symbolId == 15 ||
+                                 (symbolNameLower.Contains("scatter") && symbolId != 11);
 
-        // Feature / Bonus: ID 12 (Gold Strawberry) or ID 14 (Gold Berries)
-        bool isBonus = (symbolId == 12 || symbolId == 14) || symbolNameLower.Contains("bonus");
+        // Pick Bonus: ID 11 (Red Strawberry) or configured pickBonusTriggerSymbolIds (excluding pure wilds handled above)
+        bool isPickBonus = (config != null && config.pickBonusTriggerSymbolIds != null && config.pickBonusTriggerSymbolIds.Contains(symbolId)) ||
+                           symbolId == 11 ||
+                           symbolNameLower.Contains("bonus");
 
-        if (isWild || isScatter || isBonus)
+        bool hasMultipliers = symbolInfo != null && symbolInfo.multipliers != null && symbolInfo.multipliers.Count > 0;
+        bool isSpecialWithDescriptionOnly = !hasMultipliers && !string.IsNullOrEmpty(symbolDescription);
+
+        if (isWild || isFreeSpinScatter || isPickBonus || isSpecialWithDescriptionOnly)
         {
             // SPECIAL SYMBOL: Text alignment CENTER
             infoText.alignment = TextAlignmentOptions.Center;
             infoText.enableWordWrapping = true;
-            if (isScatter)
+
+            if (!string.IsNullOrEmpty(symbolDescription))
             {
-                infoText.text = "3 or more Scatter symbols trigger the Free Spins feature.";
-            }
-            else if (isBonus)
-            {
-                infoText.text = "Bonus symbols trigger the special feature.";
+                infoText.text = symbolDescription;
             }
             else if (isWild)
             {
                 infoText.text = "Substitutes for all symbols except Scatter.";
+            }
+            else if (isFreeSpinScatter)
+            {
+                infoText.text = "3 or more Scatter symbols trigger the Free Spins feature.";
+            }
+            else if (isPickBonus)
+            {
+                infoText.text = "3 or more Strawberry symbols trigger the Pick Bonus feature.";
             }
         }
         else

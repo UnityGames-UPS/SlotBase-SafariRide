@@ -63,14 +63,19 @@ public class UIManager : MonoBehaviour
     [Header("Money Bag Bonus")]
     [SerializeField] private MoneyBagController moneyBagController;
 
+    [Header("Feature Backgrounds")]
+    [SerializeField] private Image landscapeBackgroundImage;
+    [SerializeField] private Sprite baseBackgroundSprite;
+    [UnityEngine.Serialization.FormerlySerializedAs("pickBonusPhase2BackgroundSprite")]
+    [SerializeField] private Sprite specialFeatureBackgroundSprite;
+    [UnityEngine.Serialization.FormerlySerializedAs("pickBonusFadeDuration")]
+    [SerializeField] private float featureTransitionFadeDuration = 0.35f;
+    [UnityEngine.Serialization.FormerlySerializedAs("pickBonusBlackHoldDuration")]
+    [SerializeField] private float featureTransitionHoldDuration = 0.25f;
+
     [Header("Pick Bonus")]
     [SerializeField] private PickBonusController pickBonusController;
     [SerializeField] private GameObject baseSlotObject;
-    [SerializeField] private Image landscapeBackgroundImage;
-    [SerializeField] private Sprite baseBackgroundSprite;
-    [SerializeField] private Sprite pickBonusPhase2BackgroundSprite;
-    [SerializeField] private float pickBonusFadeDuration = 0.35f;
-    [SerializeField] private float pickBonusBlackHoldDuration = 0.25f;
 
     [Header("Universal Win Popup")]
     [SerializeField] private GameObject universalWinPopup;
@@ -79,7 +84,8 @@ public class UIManager : MonoBehaviour
     [SerializeField] private GameObject uwpYouWonSubtitle;
     [SerializeField] private GameObject uwpBigWinTitle;
     [SerializeField] private TMP_Text uwpWinAmountText;
-    [SerializeField] private TMP_Text uwpPickBonusMessageText;
+    [SerializeField] private GameObject uwpCreditsLabel;
+    [SerializeField] private GameObject uwpPickBonusObject;
     [SerializeField] private TMP_Text uwpFreeSpinCountText;
     [SerializeField] private GameObject uwpFreeSpinObject;
     [SerializeField] private Button uwpTakeButton;
@@ -187,10 +193,6 @@ public class UIManager : MonoBehaviour
     [SerializeField] private TMP_Text ruleSymbol8Text;
     [SerializeField] private TMP_Text ruleSymbol9Text;
 
-    [Header("Free Spin Count Display - Game Screen")]
-    [SerializeField] private GameObject freeSpinCountContainer;
-    [SerializeField] private TMP_Text remainingFreeSpinsText;
-
     [Header("Ping Display")]
     [SerializeField] private TMP_Text pingText;
     [SerializeField] private TMP_Text pingTextPortrait;
@@ -206,6 +208,19 @@ public class UIManager : MonoBehaviour
     [SerializeField] private TMP_Text majorJackpotTextPortrait;
     [SerializeField] private TMP_Text minorJackpotTextPortrait;
     [SerializeField] private TMP_Text miniJackpotTextPortrait;
+
+    [Header("Platform Jackpot Animation - Portrait")]
+    [SerializeField] private RectTransform grandJackpotPortraitParent;
+    [SerializeField] private RectTransform majorJackpotPortraitParent;
+    [SerializeField] private RectTransform minorJackpotPortraitParent;
+    [SerializeField] private RectTransform miniJackpotPortraitParent;
+    [SerializeField] private bool enableJackpotPortraitLevitation = true;
+    [SerializeField] private float jackpotLevitateHeight = 10f;
+    [SerializeField] private float jackpotLevitateDuration = 1.4f;
+    [SerializeField] private float jackpotStaggerDelay = 0.15f;
+
+    private readonly Dictionary<Transform, Vector3> jackpotInitialLocalPositions = new Dictionary<Transform, Vector3>();
+    private readonly List<Tween> jackpotPortraitTweens = new List<Tween>();
 
     [Header("Expand-Shrink Controls")]
     [SerializeField] private Button expandButton;
@@ -282,6 +297,7 @@ public class UIManager : MonoBehaviour
         InitializeUI();
         StartCoroutine(WaitForInitialization());
         RegisterFullscreenListener();
+        UpdateJackpotPortraitLevitationFromCurrentOrientation();
     }
 
     private void OnEnable()
@@ -292,11 +308,13 @@ public class UIManager : MonoBehaviour
     private void OnDisable()
     {
         OrientationChange.OnOrientationChanged -= HandleOrientationChangedForWheelButtons;
+        StopJackpotPortraitLevitation();
     }
 
     private void HandleOrientationChangedForWheelButtons(OrientationChange.OrientationMode mode, int width, int height)
     {
         UpdateNewWheelSpinButtonsVisibility();
+        UpdateJackpotPortraitLevitation(mode);
     }
 
     private void UpdateNewWheelSpinButtonsVisibility()
@@ -327,12 +345,13 @@ public class UIManager : MonoBehaviour
         if (guidePanel) guidePanel.SetActive(false);
         if (uwpWinTween != null) { uwpWinTween.Kill(); uwpWinTween = null; }
         if (starFountain != null) starFountain.StopStarBurst();
+        if (uwpPickBonusObject) uwpPickBonusObject.SetActive(false);
         if (universalWinPopup) universalWinPopup.SetActive(false);
 
-        if (freeSpinCountContainer) freeSpinCountContainer.SetActive(false);
         StopWheelBonusEffects();
         if (wheelScreen) wheelScreen.SetActive(false);
         SetButtonActive(wheelSpinButton, wheelSpinButtonPortrait, false);
+        if (pickBonusController != null) pickBonusController.gameObject.SetActive(false);
         SetButtonActive(wheelSpinButton2, wheelSpinButtonPortrait2, false);
         if (transitionBackFilm) transitionBackFilm.gameObject.SetActive(false);
         UpdatePingDisplay("-- ms");
@@ -663,8 +682,10 @@ public class UIManager : MonoBehaviour
 
     internal void TriggerBigWinPopup(SpinResult result, System.Action onComplete = null)
     {
-        double winAmount = (result != null) ? result.winAmount : 0;
-        ShowUniversalWinPopup(WinPopupType.BigWin, winAmount, 0, onComplete);
+        // TODO: Re-enable Big Win popup when needed
+        // double winAmount = (result != null) ? result.winAmount : 0;
+        // ShowUniversalWinPopup(WinPopupType.BigWin, winAmount, 0, onComplete);
+        onComplete?.Invoke();
     }
 
     internal void DisableControlsDuringWinAnimation()
@@ -675,7 +696,7 @@ public class UIManager : MonoBehaviour
 
     internal void EnableControlsAfterWinAnimation()
     {
-        if (isSpecialWinActive) return;
+        if (isSpecialWinActive || (gameManager != null && gameManager.isInPickBonus)) return;
 
         if (gameManager.isAutoPlaying)
         {
@@ -808,7 +829,7 @@ public class UIManager : MonoBehaviour
 
     public void OnSpinButtonHeld()
     {
-        if (gameManager.currentState == GameState.Idle && !gameManager.isAutoPlaying)
+        if (gameManager.currentState == GameState.Idle && !gameManager.isAutoPlaying && !gameManager.isInFreeSpins && !gameManager.isExitingFreeSpins)
         {
             AudioManager.Instance?.PlayButton();
             OpenAutoPlayPanel();
@@ -1144,21 +1165,52 @@ public class UIManager : MonoBehaviour
     {
         ShowUniversalWinPopup(WinPopupType.FreeSpinTrigger, 0, spinsAwarded, () =>
         {
-            StartFreeSpinsSequence(spinsAwarded);
+            StartCoroutine(StartFreeSpinsSequence(spinsAwarded));
         });
     }
 
-    private void StartFreeSpinsSequence(int spinsAwarded)
+    internal void OnFreeSpinsRetriggered(int additionalSpins, int playedSpins, int totalSpins, System.Action onComplete)
+    {
+        ShowUniversalWinPopup(WinPopupType.FreeSpinTrigger, 0, additionalSpins, () =>
+        {
+            UpdateFreeSpinCount(playedSpins, totalSpins);
+            onComplete?.Invoke();
+        });
+    }
+
+    private IEnumerator StartFreeSpinsSequence(int spinsAwarded)
     {
         totalFreeSpinWin = 0;
         initialFreeSpins = spinsAwarded;
         totalFreeSpinsAwarded = spinsAwarded;
-        
-        SetFeatureBanner(true, "FREE SPIN");
+
+        if (transitionBackFilm != null)
+        {
+            transitionBackFilm.gameObject.SetActive(true);
+            transitionBackFilm.alpha = 0f;
+            yield return transitionBackFilm.DOFade(1f, featureTransitionFadeDuration).WaitForCompletion();
+            yield return new WaitForSeconds(featureTransitionHoldDuration);
+        }
+
+        if (landscapeBackgroundImage != null && specialFeatureBackgroundSprite != null)
+        {
+            landscapeBackgroundImage.sprite = specialFeatureBackgroundSprite;
+        }
 
         UpdateFreeSpinCount(0, spinsAwarded);
         UpdateWinDisplay(0);
-        gameManager.StartFirstFreeSpin();
+
+        SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
+        SetBetControlsEnabled(false);
+
+        if (transitionBackFilm != null)
+        {
+            yield return transitionBackFilm.DOFade(0f, featureTransitionFadeDuration).WaitForCompletion();
+            transitionBackFilm.gameObject.SetActive(false);
+        }
+
+        SetSpinStopButtonStates(isSpinningState: false, isInteractable: true);
+        gameManager.OnFreeGameEnvironmentReady();
     }
 
     internal void OnFreeSpinsEnded(double serverTotalRoundWin, int serverTotalSpinsUsed)
@@ -1179,16 +1231,21 @@ public class UIManager : MonoBehaviour
         {
             transitionBackFilm.gameObject.SetActive(true);
             transitionBackFilm.alpha = 0f;
-            yield return transitionBackFilm.DOFade(1f, 0.5f).WaitForCompletion();
-            yield return new WaitForSeconds(0.2f);
+            yield return transitionBackFilm.DOFade(1f, featureTransitionFadeDuration).WaitForCompletion();
+            yield return new WaitForSeconds(featureTransitionHoldDuration);
         }
 
         // 2. Setup main slot UI state behind back film
-        if (freeSpinCountContainer) freeSpinCountContainer.SetActive(false);
         SetFeatureBanner(false);
+        if (landscapeBackgroundImage != null && baseBackgroundSprite != null)
+        {
+            landscapeBackgroundImage.sprite = baseBackgroundSprite;
+        }
 
         // Reset win display for base game after free spins end
         UpdateWinDisplay(0);
+
+        gameManager?.CompleteFreeSpinsExit();
 
         SetSpinStopButtonStates(isSpinningState: false, isInteractable: true);
         SetButtonInteractable(settingsOpenButton, settingsOpenButtonPortrait, true);
@@ -1197,7 +1254,7 @@ public class UIManager : MonoBehaviour
         // 3. Fade out back film
         if (transitionBackFilm != null)
         {
-            yield return transitionBackFilm.DOFade(0f, 0.5f).WaitForCompletion();
+            yield return transitionBackFilm.DOFade(0f, featureTransitionFadeDuration).WaitForCompletion();
             transitionBackFilm.gameObject.SetActive(false);
         }
 
@@ -1210,13 +1267,14 @@ public class UIManager : MonoBehaviour
 
     internal void UpdateFreeSpinCount(int playedSpins, int totalSpins = -1)
     {
+        int clampedPlayed = Mathf.Max(0, playedSpins);
         if (totalSpins > 0)
         {
             totalFreeSpinsAwarded = totalSpins;
         }
+        int clampedTotal = Mathf.Max(0, totalFreeSpinsAwarded);
 
-        if (freeSpinCountContainer) freeSpinCountContainer.SetActive(true);
-        if (remainingFreeSpinsText) remainingFreeSpinsText.text = $"FREE GAME  {playedSpins}  OF  {totalFreeSpinsAwarded}";
+        SetFeatureBanner(true, $"FREE GAMES {clampedPlayed} OUT OF {clampedTotal}");
     }
 
     #endregion
@@ -1370,6 +1428,34 @@ public class UIManager : MonoBehaviour
         return amount.ToString("0.###");
     }
 
+    internal static string ToSpriteNumber(string formattedNumber)
+    {
+        var sb = new System.Text.StringBuilder(formattedNumber.Length * 26);
+        foreach (char c in formattedNumber)
+        {
+            int spriteIndex;
+            if (c >= '1' && c <= '9')
+            {
+                spriteIndex = c - '1';
+            }
+            else if (c == '0')
+            {
+                spriteIndex = 9;
+            }
+            else if (c == '.')
+            {
+                spriteIndex = 10;
+            }
+            else
+            {
+                continue;
+            }
+
+            sb.Append("<sprite name=\"NUMBERS_").Append(spriteIndex).Append("\">");
+        }
+        return sb.ToString();
+    }
+
     private void SetBetControlsEnabled(bool enabled)
     {
         SetButtonInteractable(betPlusButton, betPlusButtonPortrait, enabled);
@@ -1430,9 +1516,108 @@ public class UIManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        StopJackpotPortraitLevitation();
         if (balanceTween != null) balanceTween.Kill();
         if (winTween != null) winTween.Kill();
         DOTween.KillAll();
+    }
+
+    #endregion
+
+    #region Jackpot Portrait Levitation Animation
+
+    private void UpdateJackpotPortraitLevitationFromCurrentOrientation()
+    {
+        var oc = Object.FindFirstObjectByType<OrientationChange>();
+        if (oc != null)
+        {
+            UpdateJackpotPortraitLevitation(oc.CurrentMode);
+        }
+    }
+
+    private void UpdateJackpotPortraitLevitation(OrientationChange.OrientationMode mode)
+    {
+        bool isPortrait = (mode == OrientationChange.OrientationMode.MobilePortrait || mode == OrientationChange.OrientationMode.DesktopPortrait);
+        if (isPortrait)
+        {
+            StartJackpotPortraitLevitation();
+        }
+        else
+        {
+            StopJackpotPortraitLevitation();
+        }
+    }
+
+    private List<Transform> GetJackpotPortraitTransforms()
+    {
+        List<Transform> list = new List<Transform>();
+
+        Transform grandTr = grandJackpotPortraitParent != null ? grandJackpotPortraitParent : (grandJackpotTextPortrait != null ? grandJackpotTextPortrait.transform.parent : null);
+        Transform majorTr = majorJackpotPortraitParent != null ? majorJackpotPortraitParent : (majorJackpotTextPortrait != null ? majorJackpotTextPortrait.transform.parent : null);
+        Transform minorTr = minorJackpotPortraitParent != null ? minorJackpotPortraitParent : (minorJackpotTextPortrait != null ? minorJackpotTextPortrait.transform.parent : null);
+        Transform miniTr = miniJackpotPortraitParent != null ? miniJackpotPortraitParent : (miniJackpotTextPortrait != null ? miniJackpotTextPortrait.transform.parent : null);
+
+        if (grandTr != null) list.Add(grandTr);
+        if (majorTr != null) list.Add(majorTr);
+        if (minorTr != null) list.Add(minorTr);
+        if (miniTr != null) list.Add(miniTr);
+
+        return list;
+    }
+
+    private void StartJackpotPortraitLevitation()
+    {
+        if (!enableJackpotPortraitLevitation) return;
+
+        StopJackpotPortraitLevitation();
+
+        List<Transform> portraitJackpots = GetJackpotPortraitTransforms();
+        if (portraitJackpots.Count == 0) return;
+
+        for (int i = 0; i < portraitJackpots.Count; i++)
+        {
+            Transform tr = portraitJackpots[i];
+            if (tr == null) continue;
+
+            if (!jackpotInitialLocalPositions.ContainsKey(tr))
+            {
+                jackpotInitialLocalPositions[tr] = tr.localPosition;
+            }
+
+            Vector3 startPos = jackpotInitialLocalPositions[tr];
+            tr.localPosition = startPos;
+
+            float targetY = startPos.y + jackpotLevitateHeight;
+            float delay = i * jackpotStaggerDelay;
+
+            Tween posTween = tr.DOLocalMoveY(targetY, jackpotLevitateDuration)
+                .SetEase(Ease.InOutSine)
+                .SetLoops(-1, LoopType.Yoyo)
+                .SetDelay(delay);
+
+            jackpotPortraitTweens.Add(posTween);
+        }
+    }
+
+    private void StopJackpotPortraitLevitation()
+    {
+        for (int i = 0; i < jackpotPortraitTweens.Count; i++)
+        {
+            if (jackpotPortraitTweens[i] != null && jackpotPortraitTweens[i].IsActive())
+            {
+                jackpotPortraitTweens[i].Kill();
+            }
+        }
+        jackpotPortraitTweens.Clear();
+
+        foreach (var kvp in jackpotInitialLocalPositions)
+        {
+            if (kvp.Key != null)
+            {
+                DOTween.Kill(kvp.Key);
+                kvp.Key.localPosition = kvp.Value;
+            }
+        }
     }
 
     #endregion
@@ -1759,15 +1944,15 @@ public class UIManager : MonoBehaviour
 
     private IEnumerator PickBonusSequence(PickBonusResultData triggerData, System.Action onComplete)
     {
+        SetBetControlsEnabled(false);
         SetButtonActive(autoSpinStopButton, autoSpinStopButtonPortrait, false);
         SetButtonActive(stopButton, stopButtonPortrait, false);
         SetButtonActive(spinButton, spinButtonPortrait, true);
         SetButtonInteractable(spinButton, spinButtonPortrait, false);
 
-        // TODO: Re-enable once "You won Pick Bonus!" trigger popup UI is finalized
-        // bool triggerTakePressed = false;
-        // ShowPickBonusTriggerPopup(() => triggerTakePressed = true);
-        // yield return new WaitUntil(() => triggerTakePressed);
+        bool triggerTakePressed = false;
+        ShowPickBonusTriggerPopup(() => triggerTakePressed = true);
+        yield return new WaitUntil(() => triggerTakePressed);
 
         AudioManager.Instance?.Stop3UspinWinLineLoop();
 
@@ -1779,29 +1964,43 @@ public class UIManager : MonoBehaviour
         }
 
         if (baseSlotObject != null) baseSlotObject.SetActive(false);
-        SetFeatureBanner(true, "MAGIC TREE");
+        if (gameLogoObject != null) gameLogoObject.SetActive(false);
+        if (featureLabelContainer != null) featureLabelContainer.SetActive(false);
+
+        int awardedPicks = (triggerData != null && triggerData.totalPicks > 0)
+            ? triggerData.totalPicks
+            : (triggerData != null ? triggerData.picksRemaining : 0);
+        bool hasInlineCompletion = triggerData != null && triggerData.isOver;
 
         bool phase1Done = false;
         pickBonusController.StartPhase1(
-            triggerData != null ? triggerData.picksRemaining : 0,
-            () => gameManager?.RequestPickBonusCompletionSpin(),
+            awardedPicks,
+            hasInlineCompletion ? null : (System.Action)(() => gameManager?.RequestPickBonusCompletionSpin()),
             () => phase1Done = true);
 
-        yield return new WaitUntil(() => phase1Done && gameManager != null && gameManager.pendingPickBonusCompletion != null);
-
-        PickBonusResultData completionData = gameManager.pendingPickBonusCompletion;
+        PickBonusResultData completionData;
+        if (hasInlineCompletion)
+        {
+            yield return new WaitUntil(() => phase1Done);
+            completionData = triggerData;
+        }
+        else
+        {
+            yield return new WaitUntil(() => phase1Done && gameManager != null && gameManager.pendingPickBonusCompletion != null);
+            completionData = gameManager.pendingPickBonusCompletion;
+        }
 
         if (transitionBackFilm != null)
         {
             transitionBackFilm.gameObject.SetActive(true);
             transitionBackFilm.alpha = 0f;
-            yield return transitionBackFilm.DOFade(1f, pickBonusFadeDuration).WaitForCompletion();
-            yield return new WaitForSeconds(pickBonusBlackHoldDuration);
+            yield return transitionBackFilm.DOFade(1f, featureTransitionFadeDuration).WaitForCompletion();
+            yield return new WaitForSeconds(featureTransitionHoldDuration);
         }
 
-        if (landscapeBackgroundImage != null && pickBonusPhase2BackgroundSprite != null)
+        if (landscapeBackgroundImage != null && specialFeatureBackgroundSprite != null)
         {
-            landscapeBackgroundImage.sprite = pickBonusPhase2BackgroundSprite;
+            landscapeBackgroundImage.sprite = specialFeatureBackgroundSprite;
         }
 
         bool phase2Done = false;
@@ -1809,7 +2008,7 @@ public class UIManager : MonoBehaviour
 
         if (transitionBackFilm != null)
         {
-            yield return transitionBackFilm.DOFade(0f, pickBonusFadeDuration).WaitForCompletion();
+            yield return transitionBackFilm.DOFade(0f, featureTransitionFadeDuration).WaitForCompletion();
             transitionBackFilm.gameObject.SetActive(false);
         }
 
@@ -1833,21 +2032,24 @@ public class UIManager : MonoBehaviour
         {
             transitionBackFilm.gameObject.SetActive(true);
             transitionBackFilm.alpha = 0f;
-            yield return transitionBackFilm.DOFade(1f, pickBonusFadeDuration).WaitForCompletion();
-            yield return new WaitForSeconds(pickBonusBlackHoldDuration);
+            yield return transitionBackFilm.DOFade(1f, featureTransitionFadeDuration).WaitForCompletion();
+            yield return new WaitForSeconds(featureTransitionHoldDuration);
         }
 
         pickBonusController.gameObject.SetActive(false);
-        if (landscapeBackgroundImage != null && baseBackgroundSprite != null)
+        bool inFreeSpins = gameManager != null && gameManager.isInFreeSpins;
+        Sprite targetBg = (inFreeSpins && specialFeatureBackgroundSprite != null) ? specialFeatureBackgroundSprite : baseBackgroundSprite;
+        if (landscapeBackgroundImage != null && targetBg != null)
         {
-            landscapeBackgroundImage.sprite = baseBackgroundSprite;
+            landscapeBackgroundImage.sprite = targetBg;
         }
-        SetFeatureBanner(false);
+        if (gameLogoObject != null) gameLogoObject.SetActive(!inFreeSpins);
+        if (featureLabelContainer != null) featureLabelContainer.SetActive(inFreeSpins);
         if (baseSlotObject != null) baseSlotObject.SetActive(true);
 
         if (transitionBackFilm != null)
         {
-            yield return transitionBackFilm.DOFade(0f, pickBonusFadeDuration).WaitForCompletion();
+            yield return transitionBackFilm.DOFade(0f, featureTransitionFadeDuration).WaitForCompletion();
             transitionBackFilm.gameObject.SetActive(false);
         }
 
@@ -1862,6 +2064,7 @@ public class UIManager : MonoBehaviour
         else
         {
             SetSpinStopButtonStates(isSpinningState: false, isInteractable: true);
+            SetBetControlsEnabled(true);
         }
 
         onComplete?.Invoke();
@@ -1874,7 +2077,6 @@ public class UIManager : MonoBehaviour
         if (active && featureLabelText != null) featureLabelText.text = labelText;
     }
 
-    /*
     private void ShowPickBonusTriggerPopup(System.Action onTakePressed)
     {
         if (universalWinPopup == null)
@@ -1887,6 +2089,12 @@ public class UIManager : MonoBehaviour
         isSpecialWinActive = true;
         universalWinPopupCallback = onTakePressed;
 
+        if (uwpAutoCloseCoroutine != null)
+        {
+            StopCoroutine(uwpAutoCloseCoroutine);
+            uwpAutoCloseCoroutine = null;
+        }
+
         if (uwpWinTween != null)
         {
             uwpWinTween.Kill();
@@ -1894,16 +2102,13 @@ public class UIManager : MonoBehaviour
         }
 
         if (uwpCongratulationsTitle) uwpCongratulationsTitle.SetActive(true);
-        if (uwpYouWonSubtitle) uwpYouWonSubtitle.SetActive(false);
+        if (uwpYouWonSubtitle) uwpYouWonSubtitle.SetActive(true);
         if (uwpBigWinTitle) uwpBigWinTitle.SetActive(false);
         if (uwpWinAmountText) uwpWinAmountText.gameObject.SetActive(false);
+        if (uwpCreditsLabel) uwpCreditsLabel.SetActive(false);
         if (uwpFreeSpinCountText) uwpFreeSpinCountText.gameObject.SetActive(false);
         if (uwpFreeSpinObject) uwpFreeSpinObject.SetActive(false);
-        if (uwpPickBonusMessageText)
-        {
-            uwpPickBonusMessageText.text = "You won Pick Bonus!";
-            uwpPickBonusMessageText.gameObject.SetActive(true);
-        }
+        if (uwpPickBonusObject) uwpPickBonusObject.SetActive(true);
 
         SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
         SetButtonActive(uwpTakeButton, uwpTakeButtonPortrait, true);
@@ -1920,7 +2125,6 @@ public class UIManager : MonoBehaviour
 
         if (starFountain != null) starFountain.PlayStarBurst();
     }
-    */
 
     #endregion
 
@@ -1944,7 +2148,8 @@ public class UIManager : MonoBehaviour
         if (uwpYouWonSubtitle) uwpYouWonSubtitle.SetActive(false);
         if (uwpBigWinTitle) uwpBigWinTitle.SetActive(false);
         if (uwpWinAmountText) uwpWinAmountText.gameObject.SetActive(false);
-        if (uwpPickBonusMessageText) uwpPickBonusMessageText.gameObject.SetActive(false);
+        if (uwpCreditsLabel) uwpCreditsLabel.SetActive(false);
+        if (uwpPickBonusObject) uwpPickBonusObject.SetActive(false);
         if (uwpFreeSpinCountText) uwpFreeSpinCountText.gameObject.SetActive(false);
         if (uwpFreeSpinObject) uwpFreeSpinObject.SetActive(false);
 
@@ -1967,8 +2172,9 @@ public class UIManager : MonoBehaviour
                 if (uwpWinAmountText)
                 {
                     uwpWinAmountText.gameObject.SetActive(true);
-                    uwpWinAmountText.text = FormatAmount(winAmount);
+                    uwpWinAmountText.text = ToSpriteNumber(FormatAmount(winAmount));
                 }
+                if (uwpCreditsLabel) uwpCreditsLabel.SetActive(true);
                 break;
 
             case WinPopupType.BigWin:
@@ -1976,7 +2182,7 @@ public class UIManager : MonoBehaviour
                 if (uwpWinAmountText)
                 {
                     uwpWinAmountText.gameObject.SetActive(true);
-                    uwpWinAmountText.text = FormatAmount(winAmount);
+                    uwpWinAmountText.text = ToSpriteNumber(FormatAmount(winAmount));
                     RectTransform bigWinAmountRect = uwpWinAmountText.GetComponent<RectTransform>();
                     if (bigWinAmountRect != null)
                     {
@@ -1985,6 +2191,7 @@ public class UIManager : MonoBehaviour
                         bigWinAmountRect.anchoredPosition = pos;
                     }
                 }
+                if (uwpCreditsLabel) uwpCreditsLabel.SetActive(true);
                 break;
 
             case WinPopupType.MoneyBagCollect:
@@ -1993,8 +2200,9 @@ public class UIManager : MonoBehaviour
                 if (uwpWinAmountText)
                 {
                     uwpWinAmountText.gameObject.SetActive(true);
-                    uwpWinAmountText.text = FormatAmount(winAmount);
+                    uwpWinAmountText.text = ToSpriteNumber(FormatAmount(winAmount));
                 }
+                if (uwpCreditsLabel) uwpCreditsLabel.SetActive(true);
                 break;
 
             case WinPopupType.FreeSpinComplete:
@@ -2003,20 +2211,10 @@ public class UIManager : MonoBehaviour
                 if (uwpWinAmountText)
                 {
                     uwpWinAmountText.gameObject.SetActive(true);
-                    uwpWinAmountText.text = FormatAmount(winAmount);
+                    uwpWinAmountText.text = ToSpriteNumber(FormatAmount(winAmount));
                 }
+                if (uwpCreditsLabel) uwpCreditsLabel.SetActive(true);
                 break;
-        }
-
-        if (type != WinPopupType.BigWin && uwpWinAmountText)
-        {
-            RectTransform winAmountRect = uwpWinAmountText.GetComponent<RectTransform>();
-            if (winAmountRect != null)
-            {
-                Vector2 pos = winAmountRect.anchoredPosition;
-                pos.y = -90f;
-                winAmountRect.anchoredPosition = pos;
-            }
         }
 
         SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
@@ -2041,7 +2239,7 @@ public class UIManager : MonoBehaviour
             int decimals = GetDecimalPlaces(winAmount);
             string formatStr = decimals > 0 ? "0." + new string('0', decimals) : "0";
 
-            uwpWinAmountText.text = (0.0).ToString(formatStr);
+            uwpWinAmountText.text = ToSpriteNumber((0.0).ToString(formatStr));
 
             float countUpDuration = (type == WinPopupType.BigWin) ? 1.5f : 1.0f;
 
@@ -2049,13 +2247,13 @@ public class UIManager : MonoBehaviour
             {
                 if (uwpWinAmountText != null)
                 {
-                    uwpWinAmountText.text = val.ToString(formatStr);
+                    uwpWinAmountText.text = ToSpriteNumber(val.ToString(formatStr));
                 }
             }).OnComplete(() =>
             {
                 if (uwpWinAmountText != null)
                 {
-                    uwpWinAmountText.text = FormatAmount(winAmount);
+                    uwpWinAmountText.text = ToSpriteNumber(FormatAmount(winAmount));
                 }
                 uwpWinTween = null;
             });

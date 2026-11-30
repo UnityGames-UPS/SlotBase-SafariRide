@@ -60,6 +60,8 @@ ExportedObj/
 *.VC.db
 /.vscode
 /agentDocs/
+/.agents/
+/AGENTS.md
 
 # Unity3D generated meta files
 *.pidb.meta
