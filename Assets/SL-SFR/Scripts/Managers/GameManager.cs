@@ -9,7 +9,6 @@ public class GameManager : MonoBehaviour
     [SerializeField] internal UIManager uiManager;
     [SerializeField] private PopupManager popupManager;
     [SerializeField] private SlotView slotView;
-    [SerializeField] internal WheelSpinController wheelController;
 
     [Header("Spin Settings")]
     [SerializeField] private float normalSpinDuration = 3.5f;
@@ -79,11 +78,6 @@ public class GameManager : MonoBehaviour
         if (initialMatrix != null && slotView != null)
         {
             slotView.SetInitialMatrix(initialMatrix);
-        }
-
-        if (wheelController != null && gameConfig.uSpinSegments != null)
-        {
-            wheelController.OverrideSegmentsWithData(gameConfig.uSpinSegments);
         }
 
         isInitialized = true;
@@ -308,8 +302,7 @@ public class GameManager : MonoBehaviour
     {
         if (lastResult != null)
         {
-            double featureDeferredWin = lastResult.GetTotalFeatureDeferredWins();
-            double reelStopBalance = lastResult.playerData != null ? (lastResult.playerData.balance - featureDeferredWin) : 0;
+            double reelStopBalance = lastResult.playerData != null ? lastResult.playerData.balance : 0;
 
             playerData = new PlayerData
             {
@@ -415,18 +408,6 @@ public class GameManager : MonoBehaviour
             yield return null;
         }
 
-        if (lastResult != null && lastResult.uSpinData != null && lastResult.uSpinData.triggered)
-        {
-            yield return StartCoroutine(DelayUSpinTriggerResult());
-            yield break;
-        }
-
-        if (lastResult != null && lastResult.moneyBagData != null && lastResult.moneyBagData.triggered)
-        {
-            yield return StartCoroutine(DelayMoneyBagTriggerResult());
-            yield break;
-        }
-
         if (lastResult != null && lastResult.pickBonusData != null && lastResult.pickBonusData.triggered)
         {
             yield return StartCoroutine(DelayPickBonusTriggerResult());
@@ -468,7 +449,7 @@ public class GameManager : MonoBehaviour
     private IEnumerator DelayScatterTriggerResult()
     {
         // Play special feature trigger sound AFTER all reels have stopped
-        AudioManager.Instance?.Play3UspinWinLineLoop();
+        AudioManager.Instance?.PlayFeatureTriggerLoop();
 
         // Start scatter animations together AFTER all reels have stopped
         // Using 4 loops to match the 6-second delay (4 * 1.5s = 6s)
@@ -476,21 +457,21 @@ public class GameManager : MonoBehaviour
 
         // Wait for scatter hit animations to play
         yield return new WaitForSeconds(3.5f);
-        AudioManager.Instance?.Stop3UspinWinLineLoop();
+        AudioManager.Instance?.StopFeatureTriggerLoop();
         slotView.KillWinTweens();
         ProcessSpinResult();
     }
 
     private IEnumerator DelayScatterRetriggerResult(int additionalSpins)
     {
-        AudioManager.Instance?.Play3UspinWinLineLoop();
+        AudioManager.Instance?.PlayFeatureTriggerLoop();
         if (slotView != null)
         {
             slotView.AnimateAllScatters(4);
         }
 
         yield return new WaitForSeconds(2.5f);
-        AudioManager.Instance?.Stop3UspinWinLineLoop();
+        AudioManager.Instance?.StopFeatureTriggerLoop();
 
         freeSpinsTotalAwarded += additionalSpins;
         if (lastResult != null)
@@ -519,51 +500,6 @@ public class GameManager : MonoBehaviour
         ResumeAfterSpecialFeature();
     }
 
-    private IEnumerator DelayUSpinTriggerResult()
-    {
-        AudioManager.Instance?.Play3UspinWinLineLoop();
-
-        bool animFinished = false;
-        if (slotView != null)
-        {
-            slotView.AnimateUSpinWin(() =>
-            {
-                animFinished = true;
-            });
-        }
-        else
-        {
-            animFinished = true;
-        }
-
-        yield return new WaitUntil(() => animFinished);
-
-        uiManager.TriggerUSpinBonus(lastResult.uSpinData, () =>
-        {
-            AudioManager.Instance?.Stop3UspinWinLineLoop();
-            lastResult.uSpinData.triggered = false;
-            ResumeAfterSpecialFeature();
-        });
-    }
-
-    private IEnumerator DelayMoneyBagTriggerResult()
-    {
-        AudioManager.Instance?.Play3UspinWinLineLoop();
-
-        if (slotView != null)
-        {
-            slotView.AnimateMoneyBagWin();
-        }
-
-        yield return new WaitForSeconds(3.5f);
-
-        uiManager.TriggerMoneyBagBonus(lastResult.moneyBagData, () =>
-        {
-            lastResult.moneyBagData.triggered = false;
-            ResumeAfterSpecialFeature();
-        });
-    }
-
     internal void RequestPickBonusCompletionSpin()
     {
         if (!isInPickBonus || socketManager == null || !socketManager.isConnected) return;
@@ -578,7 +514,7 @@ public class GameManager : MonoBehaviour
         currentState = GameState.PickBonusMode;
         pendingPickBonusCompletion = null;
 
-        AudioManager.Instance?.Play3UspinWinLineLoop();
+        AudioManager.Instance?.PlayFeatureTriggerLoop();
 
         if (slotView != null)
         {
@@ -957,28 +893,6 @@ public class GameManager : MonoBehaviour
     internal bool IsSpinning()
     {
         return currentState == GameState.Spinning || currentState == GameState.Stopping;
-    }
-
-    /// <summary>
-    /// Returns true if at least one scatter symbol appears anywhere in the result matrix.
-    /// Uses the server-configured scatterSymbolId (default 12) as the reference ID.
-    /// </summary>
-    private bool ResultMatrixHasScatter(List<List<int>> matrix)
-    {
-        if (matrix == null) return false;
-
-        int scatterId = gameConfig != null ? gameConfig.scatterSymbolId : 11;
-
-        foreach (var col in matrix)
-        {
-            if (col == null) continue;
-            foreach (int sym in col)
-            {
-                if (sym == 11 || sym == 15 || sym == scatterId) return true;
-            }
-        }
-
-        return false;
     }
 
     #endregion

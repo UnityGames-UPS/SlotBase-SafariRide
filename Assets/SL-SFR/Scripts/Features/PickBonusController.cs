@@ -5,6 +5,7 @@ using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using DG.Tweening;
 
 public class PickBonusController : MonoBehaviour
 {
@@ -43,12 +44,26 @@ public class PickBonusController : MonoBehaviour
     [SerializeField] private List<GameObject> horseHighlights = new List<GameObject>();
     [SerializeField] private List<GameObject> lionHighlights = new List<GameObject>();
 
+    [Header("Phase 2 - Animal Combo Panels (Whole Banner Objects)")]
+    [SerializeField] private Transform bunnyComboPanel;
+    [SerializeField] private Transform foxComboPanel;
+    [SerializeField] private Transform bullComboPanel;
+    [SerializeField] private Transform horseComboPanel;
+    [SerializeField] private Transform lionComboPanel;
+
+    [Header("Phase 2 - End Combo Pulse Animation")]
+    [SerializeField] private float comboPulseShrinkScale = 0.9f;
+    [SerializeField] private float comboPulseExpandScale = 1.1f;
+    [SerializeField] private float comboPulseStepDuration = 0.25f;
+
     private static readonly int[] Phase1PickOptions = { 5, 8, 10, 12, 15 };
 
     // Hook for left/right animal combo banner highlighting (next step)
     internal event Action<string, int> OnAnimalRevealed;
 
     private Dictionary<string, int> runningAnimalCounts = new Dictionary<string, int>();
+    private readonly Dictionary<Transform, Vector3> initialComboPanelScales = new Dictionary<Transform, Vector3>();
+    private readonly List<Tween> comboPanelTweens = new List<Tween>();
 
     private bool phase1Picked;
     private int phase1AwardedPicks;
@@ -67,6 +82,25 @@ public class PickBonusController : MonoBehaviour
     {
         BindButtons();
         CacheDarkOverlayColors();
+        CacheComboPanelScales();
+    }
+
+    private void OnDisable()
+    {
+        StopComboPanelAnimations();
+    }
+
+    private void CacheComboPanelScales()
+    {
+        Transform[] panels = { bunnyComboPanel, foxComboPanel, bullComboPanel, horseComboPanel, lionComboPanel };
+        for (int i = 0; i < panels.Length; i++)
+        {
+            Transform panel = panels[i];
+            if (panel != null && !initialComboPanelScales.ContainsKey(panel))
+            {
+                initialComboPanelScales[panel] = panel.localScale;
+            }
+        }
     }
 
     private void CacheDarkOverlayColors()
@@ -257,6 +291,7 @@ public class PickBonusController : MonoBehaviour
 
         UpdatePhase2Counters();
         HideAllAnimalHighlights();
+        StopComboPanelAnimations();
         gameObject.SetActive(true);
     }
 
@@ -322,6 +357,7 @@ public class PickBonusController : MonoBehaviour
                 if (btn != null) btn.interactable = false;
             }
 
+            AnimateValidComboPanels();
             yield return new WaitForSeconds(postAllRevealsDelay);
             onPhase2CompleteCallback?.Invoke();
         }
@@ -405,6 +441,76 @@ public class PickBonusController : MonoBehaviour
             case "horse": return horseHighlights;
             case "lion": return lionHighlights;
             default: return null;
+        }
+    }
+
+    private void AnimateValidComboPanels()
+    {
+        StopComboPanelAnimations();
+
+        (List<GameObject> highlights, Transform panel)[] entries =
+        {
+            (bunnyHighlights, bunnyComboPanel),
+            (foxHighlights, foxComboPanel),
+            (bullHighlights, bullComboPanel),
+            (horseHighlights, horseComboPanel),
+            (lionHighlights, lionComboPanel)
+        };
+
+        for (int i = 0; i < entries.Length; i++)
+        {
+            Transform panel = entries[i].panel;
+            if (panel == null || !HasActiveHighlight(entries[i].highlights)) continue;
+
+            if (!initialComboPanelScales.TryGetValue(panel, out Vector3 baseScale))
+            {
+                baseScale = panel.localScale;
+                initialComboPanelScales[panel] = baseScale;
+            }
+
+            panel.DOKill();
+            panel.localScale = baseScale;
+
+            Sequence pulseSeq = DOTween.Sequence();
+            pulseSeq.Append(panel.DOScale(baseScale * comboPulseShrinkScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
+            pulseSeq.Append(panel.DOScale(baseScale * comboPulseExpandScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
+            pulseSeq.Append(panel.DOScale(baseScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
+            pulseSeq.SetLoops(-1, LoopType.Restart);
+            comboPanelTweens.Add(pulseSeq);
+        }
+    }
+
+    private static bool HasActiveHighlight(List<GameObject> highlights)
+    {
+        if (highlights == null) return false;
+        for (int i = 0; i < highlights.Count; i++)
+        {
+            if (highlights[i] != null && highlights[i].activeSelf)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void StopComboPanelAnimations()
+    {
+        for (int i = 0; i < comboPanelTweens.Count; i++)
+        {
+            if (comboPanelTweens[i] != null && comboPanelTweens[i].IsActive())
+            {
+                comboPanelTweens[i].Kill();
+            }
+        }
+        comboPanelTweens.Clear();
+
+        foreach (var kvp in initialComboPanelScales)
+        {
+            if (kvp.Key != null)
+            {
+                kvp.Key.DOKill();
+                kvp.Key.localScale = kvp.Value;
+            }
         }
     }
 

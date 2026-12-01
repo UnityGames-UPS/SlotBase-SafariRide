@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Best.HTTP.SecureProtocol.Org.BouncyCastle.Asn1.Mozilla;
 using Newtonsoft.Json;
 
 #region Server Communication Models
@@ -52,13 +51,6 @@ public class ServerGameData
 [Serializable]
 public class ServerFeatures
 {
-    
-    public USpinFeature uSpin; //Mark for removal
-    public MoneyBagFeature moneyBag; //mark for removal
-    public int betMultiplier; //mark for removal
-    public int maxWinMultiplier; //mark for removal
-    public int minWinMultiplier;  //mark for removal
-
     public FreeGamesFeature freeGames;
     public MiexedWildFeature mixedWild;
     public PickBonusFeature pickBonus;
@@ -144,33 +136,6 @@ public class MiexedWildFeature
 }
 
 [Serializable]
-public class USpinFeature
-{
-    public bool enabled;
-    public int minTrigger;
-    public int symbolId;
-    public List<USpinSegment> segments;
-}
-
-[Serializable]
-public class USpinSegment
-{
-    public int sliceIndex;
-    public string type;
-    public double multiplier;
-    public int freeGames;
-}
-
-[Serializable]
-public class MoneyBagFeature
-{
-    public bool enabled;
-    public int minTrigger;
-    public int symbolId;
-    public int bagCount;
-}
-
-[Serializable]
 public class FreeGamesFeature
 {
     public List<int> reels;
@@ -180,15 +145,6 @@ public class FreeGamesFeature
     public int maxRetriggers;
     public List<int> scatterSymbolIds;
     public int retriggerSpinsCount;
-}
-
-[Serializable]
-public class ExtraSpinsData
-{
-    [JsonProperty("2")] public int _2; // Keep for safety/compatibility with UI
-    [JsonProperty("3")] public int _3;
-    [JsonProperty("4")] public int _4;
-    [JsonProperty("5")] public int _5;
 }
 
 [Serializable]
@@ -264,8 +220,6 @@ public class ServerPayload
     [JsonProperty("wins")] public List<ServerLineWin> wins;
     [JsonProperty("linesWon")] public List<ServerLineWin> linesWon;
     public ServerWildCoinMysteryResult wildCoinMystery;
-    public ServerUSpinResult uSpin;
-    public ServerMoneyBagResult moneyBag;
     public ServerFreeGamesResult freeGames;
     public ServerPickBonusResult pickBonus;
 }
@@ -326,39 +280,6 @@ public class ServerPosition
 {
     public int row;
     public int col;
-}
-
-[Serializable]
-public class ServerUSpinResult
-{
-    public bool triggered;
-    public ServerUSpinResultDetail result;
-}
-
-[Serializable]
-public class ServerUSpinResultDetail
-{
-    public int sliceIndex;
-    public string type;
-    public double multiplierAwarded;
-    public int freeGamesAwarded;
-    public double winInCash;
-}
-
-[Serializable]
-public class ServerMoneyBagResult
-{
-    public bool triggered;
-    public ServerMoneyBagResultDetail result;
-}
-
-[Serializable]
-public class ServerMoneyBagResultDetail
-{
-    public int pickedIndex;
-    public List<int> revealed;
-    public int creditsAwarded;
-    public double winInCash;
 }
 
 [Serializable]
@@ -445,23 +366,16 @@ public class GameConfig
     public List<double> availableBets;
     public List<SymbolInfo> symbols;
 
-    // Wild configuration (IDs 1 Gold Coin, 16 Wild Yin Yang, 17 Wild Strawberry are Wild; ID 10 is Green Gem base symbol)
+    // Wild configuration (ID 1 Gold Coin)
     public int wildSymbolId = 1;
 
-    // Scatter configuration (ID 11 Red Strawberry, ID 15 Yin Yang)
+    // Scatter configuration (ID 11 Red Strawberry, ID 13 Blueberry)
     public int scatterSymbolId = 11;
 
-    public int betMultiplier = 1;      // CNY is cash-bet based, multiplier default is 1
     public double creditDivisor = 25;  // Credit divisor sent in initData
-    public int maxWinMultiplier = 10000;
-    public int minWinMultiplier = 10;
     public int initialFreeSpins = 12;
     public List<int> freeGameScatterSymbolIds = new List<int>();
     public List<int> pickBonusTriggerSymbolIds = new List<int>();
-    public ExtraSpinsData extraSpinsData; // Keep to avoid compilation error in UI
-
-    // uSpin
-    public List<USpinSegment> uSpinSegments;
 }
 
 [Serializable]
@@ -497,9 +411,6 @@ public class SpinResult
     public List<WinLine> winLines;
     public PlayerData playerData;
     public FreeSpinData freeSpinData;
-    public ScatterData scatterData;
-    public OverlayScatterData overlayScatterData; // Keep for safety/UI compilation
-    public Dictionary<string, int> stickyWilds;  // Keep for safety/UI compilation
 
     // Server-authoritative free spin state
     public int serverSpinsRemaining;
@@ -509,26 +420,7 @@ public class SpinResult
     public bool isRoundOver;
 
     public WildCoinMysteryData wildCoinMysteryData;
-
-    // Server-authoritative wheel data
-    public USpinResultData uSpinData;
-    public MoneyBagResultData moneyBagData;
     public PickBonusResultData pickBonusData;
-
-    public double GetMoneyBagWin()
-    {
-        return (moneyBagData != null && moneyBagData.triggered) ? moneyBagData.winInCash : 0;
-    }
-
-    public double GetUSpinCashWin()
-    {
-        return (uSpinData != null && uSpinData.triggered && uSpinData.type == "MULTIPLIER") ? uSpinData.winInCash : 0;
-    }
-
-    public double GetTotalFeatureDeferredWins()
-    {
-        return GetMoneyBagWin() + GetUSpinCashWin();
-    }
 }
 
 [Serializable]
@@ -547,44 +439,6 @@ public class FreeSpinData
     public int spinsAwarded;
     public int remainingSpins;
     public bool isBought;
-}
-
-[Serializable]
-public class ScatterData
-{
-    public bool isTriggered;
-    public int scatterCount;
-    public double winAmount;
-}
-
-[Serializable]
-public class OverlayScatterData
-{
-    public bool isTriggered;
-    public int count;
-    public int extraSpins;
-    public List<List<int>> positions;
-}
-
-[Serializable]
-public class USpinResultData
-{
-    public bool triggered;
-    public int sliceIndex;
-    public string type;
-    public double multiplierAwarded;
-    public int freeGamesAwarded;
-    public double winInCash;
-}
-
-[Serializable]
-public class MoneyBagResultData
-{
-    public bool triggered;
-    public int pickedIndex;
-    public List<int> revealed;
-    public int creditsAwarded;
-    public double winInCash;
 }
 
 [Serializable]
@@ -608,18 +462,6 @@ public class PickBonusRevealData
 {
     public int index;
     public string animalId;
-}
-
-#endregion
-
-#region Platform Communication
-
-[Serializable]
-public class AuthData
-{
-    public string token;
-    public string socketURL;
-    public string nameSpace;
 }
 
 #endregion
@@ -648,8 +490,7 @@ public enum WinPopupType
 {
     RegularWin,         // Normal credit win (multiplier < 500x)
     BigWin,             // Big win (multiplier >= 500x)
-    FreeSpinTrigger,    // Free spins awarded from wheel
-    MoneyBagCollect,    // Money bag feature collect
+    FreeSpinTrigger,    // Free spins awarded
     FreeSpinComplete    // All free spins completed
 }
 
@@ -875,138 +716,16 @@ public static class InitDataConverter
                     isBought = false
                 }
                 : null,
-            scatterData = null,
-            overlayScatterData = null,
-            stickyWilds = null,
             serverSpinsRemaining = spinsRemaining,
             serverSpinsUsed = spinsUsed,
             serverTotalSpins = totalSpins,
             serverTotalRoundWin = totalRoundWin,
             isRoundOver = isRoundOver,
             wildCoinMysteryData = mysteryData,
-            uSpinData = null,
-            moneyBagData = null,
             pickBonusData = pickBonusData,
         };
 
         return result;
-
-        /*
-        double winAmountVal = serverResponse.payload.winAmount > 0 ? serverResponse.payload.winAmount : serverResponse.payload.totalWin;
-        double totalPay = (gameConfig != null && gameConfig.creditDivisor > 0) ? betAmount * gameConfig.creditDivisor : betAmount * 25;
-        double newBalance = serverResponse.player?.balance ?? CalculateNewBalance(currentBalance, totalPay, winAmountVal);
-
-        int spinsRemaining = 0;
-        int spinsUsed = 0;
-        int totalSpins = 0;
-        double totalRoundWin = 0;
-        bool isRoundOver = false;
-
-        if (serverResponse.payload.freeGames != null)
-        {
-            spinsRemaining = serverResponse.payload.freeGames.totalAwarded - serverResponse.payload.freeGames.played;
-            spinsUsed = serverResponse.payload.freeGames.played;
-            totalSpins = serverResponse.payload.freeGames.totalAwarded;
-            totalRoundWin = serverResponse.payload.freeGames.totalFreeGamesWin;
-            isRoundOver = serverResponse.payload.freeGames.played >= serverResponse.payload.freeGames.totalAwarded && serverResponse.payload.freeGames.totalAwarded > 0;
-        }
-        else
-        {
-            isRoundOver = serverResponse.payload.isRoundOver;
-            totalRoundWin = serverResponse.payload.totalRoundWin;
-        }
-
-        double grandTotalWinVal = serverResponse.payload.grandTotalWin > 0 
-            ? serverResponse.payload.grandTotalWin 
-            : (winAmountVal + (serverResponse.payload.moneyBag != null && serverResponse.payload.moneyBag.result != null ? serverResponse.payload.moneyBag.result.winInCash : 0) + (serverResponse.payload.uSpin != null && serverResponse.payload.uSpin.result != null ? serverResponse.payload.uSpin.result.winInCash : 0));
-
-        var result = new SpinResult
-        {
-            resultMatrix = ConvertReelsToMatrix(serverResponse.payload.reels, serverResponse.matrix, gameConfig),
-            winAmount = winAmountVal,
-            grandTotalWin = grandTotalWinVal,
-            winLines = ConvertWinningLines(serverResponse.payload.lineWins ?? serverResponse.payload.wins ?? serverResponse.payload.linesWon, serverResponse.payload.waysWins, gameConfig),
-
-            playerData = new PlayerData
-            {
-                balance = newBalance,
-                currentBetIndex = 0
-            },
-
-            freeSpinData = (serverResponse.payload.freeGames != null && serverResponse.payload.freeGames.triggered)
-                ? new FreeSpinData
-                {
-                    isTriggered = true,
-                    spinsAwarded = serverResponse.payload.freeGames.totalAwarded,
-                    remainingSpins = serverResponse.payload.freeGames.totalAwarded - serverResponse.payload.freeGames.played,
-                    isBought = false
-                }
-                : null,
-
-            scatterData = serverResponse.payload.scatterTriggered
-                ? new ScatterData
-                {
-                    isTriggered = true,
-                    scatterCount = serverResponse.payload.scatterCount,
-                    winAmount = 0
-                }
-                : null,
-
-            overlayScatterData = null,
-            stickyWilds = null,
-
-            serverSpinsRemaining = spinsRemaining,
-            serverSpinsUsed = spinsUsed,
-            serverTotalSpins = totalSpins,
-            serverTotalRoundWin = totalRoundWin,
-            isRoundOver = isRoundOver,
-
-            wildCoinMysteryData = serverResponse.payload.wildCoinMystery != null
-                ? new WildCoinMysteryData
-                {
-                    triggered = serverResponse.payload.wildCoinMystery.triggered,
-                    coinCount = serverResponse.payload.wildCoinMystery.coinCount,
-                    positions = serverResponse.payload.wildCoinMystery.positions,
-                    matrixBefore = ConvertReelsToMatrix(
-                        null,
-                        serverResponse.payload.wildCoinMystery.matrixBefore,
-                        gameConfig
-                     ),
-                     matrixAfter = ConvertReelsToMatrix(
-                        null,
-                        serverResponse.payload.wildCoinMystery.matrixAfter,
-                        gameConfig
-                    )
-            }
-            : null,
-
-
-            uSpinData = (serverResponse.payload.uSpin != null && serverResponse.payload.uSpin.triggered && serverResponse.payload.uSpin.result != null)
-                ? new USpinResultData
-                {
-                    triggered = true,
-                    sliceIndex = serverResponse.payload.uSpin.result.sliceIndex,
-                    type = serverResponse.payload.uSpin.result.type,
-                    multiplierAwarded = serverResponse.payload.uSpin.result.multiplierAwarded,
-                    freeGamesAwarded = serverResponse.payload.uSpin.result.freeGamesAwarded,
-                    winInCash = serverResponse.payload.uSpin.result.winInCash
-                }
-                : null,
-                
-            moneyBagData = (serverResponse.payload.moneyBag != null && serverResponse.payload.moneyBag.triggered && serverResponse.payload.moneyBag.result != null)
-                ? new MoneyBagResultData
-                {
-                    triggered = true,
-                    pickedIndex = serverResponse.payload.moneyBag.result.pickedIndex,
-                    revealed = serverResponse.payload.moneyBag.result.revealed,
-                    creditsAwarded = serverResponse.payload.moneyBag.result.creditsAwarded,
-                    winInCash = serverResponse.payload.moneyBag.result.winInCash
-                }
-                : null
-        };
-
-        return result;
-    */
     }
 
     private static List<List<int>> ConvertReelsToMatrix(
@@ -1138,11 +857,6 @@ public static class InitDataConverter
         }
 
         return winLines;
-    }
-
-    private static double CalculateNewBalance(double currentBalance, double totalPay, double winAmount)
-    {
-        return currentBalance + winAmount;
     }
 }
 

@@ -159,20 +159,13 @@ public class SymbolInfoCard : MonoBehaviour
         string symbolDescription = symbolInfo != null ? symbolInfo.description : null;
         GameConfig config = gameManager != null ? gameManager.gameConfig : null;
 
-        // Current Safari Ride symbol IDs:
-        // Wilds: ID 1 (Coin), ID 12 (Gold Strawberry), ID 14 (Gold Berries), plus any wildRules from game:init (e.g., ID 0 Tiger if configured)
         bool isWild = (symbolInfo != null && symbolInfo.isWild) ||
-                      symbolId == 1 || symbolId == 12 || symbolId == 14 ||
                       (symbolNameLower.Contains("wild") && symbolId != 10);
 
-        // Free Spins Scatter: ID 15 (Yin Yang) or configured freeGameScatterSymbolIds
         bool isFreeSpinScatter = (config != null && config.freeGameScatterSymbolIds != null && config.freeGameScatterSymbolIds.Contains(symbolId)) ||
-                                 symbolId == 15 ||
                                  (symbolNameLower.Contains("scatter") && symbolId != 11);
 
-        // Pick Bonus: ID 11 (Red Strawberry) or configured pickBonusTriggerSymbolIds (excluding pure wilds handled above)
         bool isPickBonus = (config != null && config.pickBonusTriggerSymbolIds != null && config.pickBonusTriggerSymbolIds.Contains(symbolId)) ||
-                           symbolId == 11 ||
                            symbolNameLower.Contains("bonus");
 
         bool hasMultipliers = symbolInfo != null && symbolInfo.multipliers != null && symbolInfo.multipliers.Count > 0;

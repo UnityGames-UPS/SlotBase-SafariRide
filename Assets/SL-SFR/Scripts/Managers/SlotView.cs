@@ -34,13 +34,6 @@ public class SlotView : MonoBehaviour
     // Internal array built from named sprites
     private Sprite[] symbolSprites;
 
-    [Header("Win Animation Sprite Arrays")]
-    [Tooltip("Animation sprite arrays for symbols. USpin = ID 11")]
-    [SerializeField] private List<Sprite> animSpritesUSpin;           // ID: 11
-
-    // Internal array of animation sprite lists
-    private List<Sprite>[] animationSpriteArrays;
-
     [Header("Reel Containers")]
     [SerializeField] private Transform[] reelTransforms;
 
@@ -136,10 +129,6 @@ public class SlotView : MonoBehaviour
     [Header("Win Symbols / Win Slots (WinSymbols: 5 Columns, 3 Rows each with Image)")]
     [SerializeField] private ColumnOverlays[] winSymbolColumns = new ColumnOverlays[5];
 
-    [Header("Legacy Overlay References (Optional / Fallback)")]
-    [SerializeField] private ColumnOverlays[] winBoxColumns = new ColumnOverlays[5];
-    [SerializeField] private ColumnOverlays[] winAnimationColumns = new ColumnOverlays[5];
-
     [Header("Safari Ride Win Highlight Frame Animation (31 frames from Frame_Animation)")]
     [SerializeField] private List<Sprite> highlightFrameSprites = new List<Sprite>();
 
@@ -231,10 +220,6 @@ public class SlotView : MonoBehaviour
                 if (winFrameColumns != null && c < winFrameColumns.Length && winFrameColumns[c]?.rows != null && r < winFrameColumns[c].rows.Length)
                 {
                     frameGO = winFrameColumns[c].rows[r];
-                }
-                else if (winAnimationColumns != null && c < winAnimationColumns.Length && winAnimationColumns[c]?.rows != null && r < winAnimationColumns[c].rows.Length)
-                {
-                    frameGO = winAnimationColumns[c].rows[r];
                 }
 
                 if (frameGO != null)
@@ -452,42 +437,6 @@ public class SlotView : MonoBehaviour
         }
     }
 
-    private static void DisableColumns(ColumnOverlays[] cols)
-    {
-        // Safe no-op: never deactivate reel symbol GameObjects!
-    }
-
-    private GameObject GetWinAnimationObject(int col, int row)
-    {
-        var rawGO = WinBox(winAnimationColumns, col, row);
-        if (rawGO == null) return null;
-
-        // If the referenced GameObject is a SlotIcon (contains AnimObject child),
-        // target its child "AnimObject" instead of the symbol itself, so the symbol never gets deactivated!
-        Transform animChild = rawGO.transform.Find("AnimObject");
-        if (animChild != null)
-        {
-            return animChild.gameObject;
-        }
-
-        if (rawGO.GetComponent<ImageAnimation>() != null)
-        {
-            return rawGO;
-        }
-
-        var childAnim = rawGO.GetComponentInChildren<ImageAnimation>(true);
-        if (childAnim != null)
-        {
-            return childAnim.gameObject;
-        }
-
-        return rawGO;
-    }
-
-    private static GameObject WinBox(ColumnOverlays[] cols, int col, int row)
-        => (col >= 0 && col < cols?.Length && cols[col]?.rows != null && row >= 0 && row < cols[col].rows.Length)
-            ? cols[col].rows[row] : null;
-
     private void BuildSymbolSpriteArray()
     {
         // Build the symbol sprite array from named sprite fields (IDs 0-14)
@@ -517,11 +466,6 @@ public class SlotView : MonoBehaviour
                 Debug.LogError($"[SlotView] Symbol sprite at index {i} is not assigned in inspector!");
             }
         }
-
-        // Build the animation sprite arrays
-        animationSpriteArrays = new List<Sprite>[15];
-        // Only USpin has an animation in this game - SFR has different animations.
-        //animationSpriteArrays[11] = animSpritesUSpin;
     }
 
     private void InitializeReels()
@@ -1045,9 +989,9 @@ public class SlotView : MonoBehaviour
 
     public bool IsWildSymbol(int symId)
     {
-        // Wild variants: ID 1 (Gold Coin), ID 16 (Wild Yin Yang), ID 17 (Wild Strawberry)
+        // Wild variants: ID 1 (Gold Coin), ID 12 (Gold Strawberry), ID 14 (Gold Berries)
         // Note: ID 10 is Green Gem (regular base symbol) and is NOT wild.
-        if (symId == 1 || symId == 16 || symId == 17) return true;
+        if (symId == 1 || symId == 12 || symId == 14) return true;
         if (gameManager?.gameConfig != null && symId == gameManager.gameConfig.wildSymbolId && symId != 10) return true;
         if (gameManager?.gameConfig?.symbols != null)
         {
@@ -1059,14 +1003,14 @@ public class SlotView : MonoBehaviour
 
     public bool IsStrawberrySymbol(int symId)
     {
-        // Strawberry feature symbols: ID 11 (Red Strawberry), ID 12 (Gold Strawberry), ID 17 (Wild Strawberry)
-        return symId == 11 || symId == 12 || symId == 17;
+        // Strawberry feature symbols: ID 11 (Red Strawberry), ID 12 (Gold Strawberry)
+        return symId == 11 || symId == 12;
     }
 
     public bool IsBlueberrySymbol(int symId)
     {
-        // Blueberry feature symbols: ID 13 (Blueberry), ID 14 (Gold Berries), ID 15, ID 16
-        return symId == 13 || symId == 14 || symId == 15 || symId == 16;
+        // Blueberry feature symbols: ID 13 (Blueberry), ID 14 (Gold Berries)
+        return symId == 13 || symId == 14;
     }
 
     public bool IsScatterSymbol(int symId)
@@ -1093,116 +1037,6 @@ public class SlotView : MonoBehaviour
         if (scatterPositions.Count > 0)
         {
             HighlightWinningPositions(scatterPositions);
-        }
-    }
-
-    internal void AnimateUSpinWin(System.Action onComplete = null)
-    {
-        if (currentDisplayMatrix == null)
-        {
-            onComplete?.Invoke();
-            return;
-        }
-
-        KillWinTweens();
-        AudioManager.Instance?.PlayWinLinePhase1Start();
-
-        List<ImageAnimation> activeUSpinAnims = new List<ImageAnimation>();
-        int completedCount = 0;
-        int targetLoops = 2; // Exactly 2 loops of full animation
-
-        for (int col = 0; col < 5; col++)
-        {
-            if (col >= currentDisplayMatrix.Count) continue;
-            for (int row = 0; row < currentDisplayMatrix[col].Count; row++)
-            {
-                if (currentDisplayMatrix[col][row] == 11) // USpin Symbol ID
-                {
-                    EnableWinBox(col, row);
-                    
-                    var animGO = GetWinAnimationObject(col, row);
-                    if (animGO != null)
-                    {
-                        ImageAnimation imageAnim = animGO.GetComponent<ImageAnimation>();
-                        Image symbolImage = GetVisibleImage(col, row);
-
-                        if (imageAnim != null)
-                        {
-                            activeUSpinAnims.Add(imageAnim);
-
-                            List<Sprite> animSprites = animationSpriteArrays[11];
-                            imageAnim.textureArray = animSprites;
-                            imageAnim.doLoopAnimation = true;
-
-                            animGO.SetActive(true);
-                            Image animRenderer = imageAnim.rendererDelegate != null ? imageAnim.rendererDelegate : animGO.GetComponent<Image>();
-                            if (animRenderer != null)
-                            {
-                                animRenderer.DOKill();
-                                Color c = animRenderer.color;
-                                animRenderer.color = new Color(c.r, c.g, c.b, 1f);
-                            }
-                            if (symbolImage != null)
-                            {
-                                symbolImage.DOKill();
-                                symbolImage.DOFade(0f, 0.2f);
-                            }
-
-                            imageAnim.onLoopComplete = (loopCount) =>
-                            {
-                                if (loopCount >= targetLoops)
-                                {
-                                    imageAnim.onLoopComplete = null;
-                                    imageAnim.StopAnimation();
-                                    if (animGO != null && animGO.GetComponent<SymbolButtonHandler>() == null)
-                                    {
-                                        animGO.SetActive(false);
-                                    }
-
-                                    if (symbolImage != null)
-                                    {
-                                        symbolImage.DOKill();
-                                        symbolImage.DOFade(1f, 0.2f);
-                                    }
-
-                                    completedCount++;
-                                    if (completedCount >= activeUSpinAnims.Count)
-                                    {
-                                        onComplete?.Invoke();
-                                    }
-                                }
-                            };
-
-                            imageAnim.StartAnimation();
-                        }
-                    }
-                }
-            }
-        }
-
-        if (activeUSpinAnims.Count == 0)
-        {
-            onComplete?.Invoke();
-        }
-    }
-
-    internal void AnimateMoneyBagWin()
-    {
-        if (currentDisplayMatrix == null) return;
-
-        KillWinTweens();
-        AudioManager.Instance?.PlayWinLinePhase1Start();
-
-        for (int col = 0; col < 5; col++)
-        {
-            if (col >= currentDisplayMatrix.Count) continue;
-            for (int row = 0; row < currentDisplayMatrix[col].Count; row++)
-            {
-                if (currentDisplayMatrix[col][row] == 12) // MoneyBag Symbol ID
-                {
-                    EnableWinBox(col, row);
-                }
-            }
         }
     }
 
@@ -1247,72 +1081,6 @@ public class SlotView : MonoBehaviour
         }
 
         return positions;
-    }
-
-    private void AnimateSymbolSingleLoop(int column, int row, int loopCount = 1)
-    {
-        Image symbolImage = GetVisibleImage(column, row);
-        if (symbolImage == null) return;
-
-        var animGO = GetWinAnimationObject(column, row);
-        if (animGO == null) return;
-
-        ImageAnimation imageAnim = animGO.GetComponent<ImageAnimation>();
-        if (imageAnim == null) return;
-
-        int symbolId = currentDisplayMatrix[column][row];
-        if (symbolId < 0 || symbolId >= animationSpriteArrays.Length) return;
-
-        List<Sprite> animSprites = animationSpriteArrays[symbolId];
-        if (animSprites == null || animSprites.Count == 0) return;
-
-        imageAnim.textureArray = animSprites;
-
-        Color originalColor = new Color(symbolImage.color.r, symbolImage.color.g, symbolImage.color.b, 1f);
-
-        Sequence seq = DOTween.Sequence();
-        
-        seq.AppendCallback(() => {
-            animGO.SetActive(true);
-            Image animRenderer = imageAnim.rendererDelegate;
-            if (animRenderer != null)
-            {
-                animRenderer.DOKill();
-                Color c = animRenderer.color;
-                animRenderer.color = new Color(c.r, c.g, c.b, 1f);
-            }
-            symbolImage.DOKill();
-            symbolImage.DOFade(0f, 0.2f);
-            
-            imageAnim.StartAnimation();
-        });
-
-        seq.AppendInterval(winSymbolLoopDuration * loopCount);
-
-        seq.AppendCallback(() => {
-            Image animRenderer = imageAnim != null ? imageAnim.rendererDelegate : null;
-
-            if (animRenderer != null)
-            {
-                animRenderer.DOKill();
-                Color c = animRenderer.color;
-                animRenderer.color = new Color(c.r, c.g, c.b, 1f);
-            }
-
-            if (imageAnim != null) imageAnim.StopAnimation();
-            if (animGO != null && animGO.GetComponent<SymbolButtonHandler>() == null)
-            {
-                animGO.SetActive(false);
-            }
-
-            if (symbolImage != null)
-            {
-                symbolImage.DOKill();
-                symbolImage.DOFade(originalColor.a, 0.2f);
-            }
-        });
-
-        winTweens.Add(seq);
     }
 
     #endregion
@@ -1407,7 +1175,7 @@ public class SlotView : MonoBehaviour
                     int matchLen = 1;
                     for (int c = 1; c < 5 && c < currentDisplayMatrix.Count; c++)
                     {
-                        if (r < currentDisplayMatrix[c].Count && (currentDisplayMatrix[c][r] == firstSym || currentDisplayMatrix[c][r] == 1 || currentDisplayMatrix[c][r] == 16 || currentDisplayMatrix[c][r] == 17))
+                        if (r < currentDisplayMatrix[c].Count && (currentDisplayMatrix[c][r] == firstSym || currentDisplayMatrix[c][r] == 1 || currentDisplayMatrix[c][r] == 12 || currentDisplayMatrix[c][r] == 14))
                         {
                             matchLen++;
                         }
@@ -1458,10 +1226,11 @@ public class SlotView : MonoBehaviour
             yield break;
         }
 
+        HidePhase1TotalWinText();
+
         // Phase 2: Cycle through individual winning paylines indefinitely until next spin
         if (paylinePositionSets.Count > 1)
         {
-            HidePhase1TotalWinText();
             while (true)
             {
                 for (int i = 0; i < paylinePositionSets.Count; i++)
@@ -1616,144 +1385,6 @@ public class SlotView : MonoBehaviour
         Sequence seq = DOTween.Sequence();
         seq.Append(textTransform.DOScale(popScale, durationUp).SetEase(Ease.OutQuad));
         seq.Append(textTransform.DOScale(1.0f, durationDown).SetEase(Ease.InQuad));
-        winTweens.Add(seq);
-    }
-    private void EnableWinBox(int col, int row)
-    {
-        // No-op in Safari Ride: highlight frame is handled directly on each SlotIcon via AnimObject
-    }
-
-    private void DisableWinBox(int col, int row)
-    {
-        // No-op in Safari Ride: highlight frame is handled directly on each SlotIcon via AnimObject
-    }
-
-    private void ResetSymbolScale(int col, int row)
-    {
-        if (col >= 0 && col < 5 && row >= 0 && row < 3)
-        {
-            var frameAnim = cachedWinFrameAnims[col, row];
-            if (frameAnim != null)
-            {
-                frameAnim.StopAnimation();
-                frameAnim.gameObject.SetActive(false);
-            }
-
-            var winImg = cachedWinSymbolImages[col, row];
-            if (winImg != null)
-            {
-                winImg.gameObject.SetActive(false);
-            }
-        }
-    }
-
-
-    private void AnimateWinSymbol(int column, int row)
-    {
-        Image symbolImage = GetVisibleImage(column, row);
-        if (symbolImage == null)
-        {
-            Debug.LogError($"[AnimateWinSymbol] Image out of range or null for col {column}, row {row}");
-            return;
-        }
-
-
-
-        // Get the animation GameObject for this position
-        var animGO = GetWinAnimationObject(column, row);
-        if (animGO == null)
-        {
-            Debug.LogError($"[AnimateWinSymbol] Animation GameObject is NULL at col: {column}, row: {row}");
-            return;
-        }
-
-        // Get the ImageAnimation component
-        ImageAnimation imageAnim = animGO.GetComponent<ImageAnimation>();
-        if (imageAnim == null)
-        {
-            Debug.LogError($"[AnimateWinSymbol] ImageAnimation component not found on animation object at col: {column}, row: {row}");
-            return;
-        }
-
-        // Get the current symbol ID at this position
-        if (column >= currentDisplayMatrix.Count || row >= currentDisplayMatrix[column].Count)
-        {
-            Debug.LogError($"[AnimateWinSymbol] Invalid matrix position col: {column}, row: {row}");
-            return;
-        }
-
-        int symbolId = currentDisplayMatrix[column][row];
-        
-        // Validate symbolId
-        if (symbolId < 0 || symbolId >= animationSpriteArrays.Length)
-        {
-            Debug.LogError($"[AnimateWinSymbol] Invalid symbolId {symbolId} at col: {column}, row: {row}");
-            return;
-        }
-
-        // Get the animation sprite array for this symbol
-        List<Sprite> animSprites = animationSpriteArrays[symbolId];
-        if (animSprites == null || animSprites.Count == 0)
-        {
-            // Expected for most symbols now
-            return;
-        }
-
-        // Set the sprite array on the ImageAnimation component
-        imageAnim.textureArray = animSprites;
-
-        Color originalColor = new Color(symbolImage.color.r, symbolImage.color.g, symbolImage.color.b, 1f);
-
-        Sequence seq = DOTween.Sequence();
-        
-        seq.AppendCallback(() => {
-            animGO.SetActive(true);
-            Image animRenderer = imageAnim.rendererDelegate;
-            if (animRenderer != null)
-            {
-                animRenderer.DOKill();
-                Color c = animRenderer.color;
-                animRenderer.color = new Color(c.r, c.g, c.b, 1f);
-            }
-            symbolImage.DOKill();
-            symbolImage.DOFade(0f, 0.2f);
-        });
-
-        if (winLineBoxToAnimationDelay > 0)
-        {
-            seq.AppendInterval(winLineBoxToAnimationDelay);
-        }
-
-        seq.AppendCallback(() => {
-            imageAnim.StartAnimation();
-        });
-
-        int loopCount = (gameManager != null && (gameManager.isInFreeSpins || gameManager.isAutoPlaying)) ? 1 : winSymbolLoopCount;
-        seq.AppendInterval(winSymbolLoopDuration * loopCount);
-
-        seq.AppendCallback(() => {
-            Image animRenderer = imageAnim != null ? imageAnim.rendererDelegate : null;
-
-            if (animRenderer != null)
-            {
-                animRenderer.DOKill();
-                Color c = animRenderer.color;
-                animRenderer.color = new Color(c.r, c.g, c.b, 1f);
-            }
-
-            if (imageAnim != null) imageAnim.StopAnimation();
-            if (animGO != null && animGO.GetComponent<SymbolButtonHandler>() == null)
-            {
-                animGO.SetActive(false);
-            }
-
-            if (symbolImage != null)
-            {
-                symbolImage.DOKill();
-                symbolImage.DOFade(originalColor.a, 0.2f);
-            }
-        });
-
         winTweens.Add(seq);
     }
 
