@@ -1,13 +1,12 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using DG.Tweening;
 
-public class PickBonusController : MonoBehaviour
+internal class PickBonusController : MonoBehaviour
 {
     [Header("Phase 1 - Tree Trunk Screen")]
     [SerializeField] private GameObject phase1Screen;
@@ -70,9 +69,14 @@ public class PickBonusController : MonoBehaviour
     private Action onPhase1PickedCallback;
     private Action onPhase1CompleteCallback;
 
-    private List<PickBonusRevealData> sortedReveals = new List<PickBonusRevealData>();
+    private readonly List<PickBonusRevealData> sortedReveals = new List<PickBonusRevealData>();
+    private readonly List<int> phase1OtherPicks = new List<int>(4);
     private readonly HashSet<int> openedGridCells = new HashSet<int>();
     private readonly List<Color> initialDarkOverlayColors = new List<Color>();
+    private WaitForSeconds waitPhase1OpenAnim;
+    private WaitForSeconds waitPhase1PostReveal;
+    private WaitForSeconds waitGridOpenAnim;
+    private WaitForSeconds waitPostAllReveals;
     private int currentRevealStep;
     private bool isPhase2Active;
     private bool isRevealingStep;
@@ -80,9 +84,18 @@ public class PickBonusController : MonoBehaviour
 
     private void Awake()
     {
+        CacheWaitTimers();
         BindButtons();
         CacheDarkOverlayColors();
         CacheComboPanelScales();
+    }
+
+    private void CacheWaitTimers()
+    {
+        waitPhase1OpenAnim = new WaitForSeconds(phase1OpenAnimDelay);
+        waitPhase1PostReveal = new WaitForSeconds(phase1PostRevealDelay);
+        waitGridOpenAnim = new WaitForSeconds(gridOpenAnimDelay);
+        waitPostAllReveals = new WaitForSeconds(postAllRevealsDelay);
     }
 
     private void OnDisable()
@@ -92,14 +105,18 @@ public class PickBonusController : MonoBehaviour
 
     private void CacheComboPanelScales()
     {
-        Transform[] panels = { bunnyComboPanel, foxComboPanel, bullComboPanel, horseComboPanel, lionComboPanel };
-        for (int i = 0; i < panels.Length; i++)
+        CacheComboPanelScale(bunnyComboPanel);
+        CacheComboPanelScale(foxComboPanel);
+        CacheComboPanelScale(bullComboPanel);
+        CacheComboPanelScale(horseComboPanel);
+        CacheComboPanelScale(lionComboPanel);
+    }
+
+    private void CacheComboPanelScale(Transform panel)
+    {
+        if (panel != null && !initialComboPanelScales.ContainsKey(panel))
         {
-            Transform panel = panels[i];
-            if (panel != null && !initialComboPanelScales.ContainsKey(panel))
-            {
-                initialComboPanelScales[panel] = panel.localScale;
-            }
+            initialComboPanelScales[panel] = panel.localScale;
         }
     }
 
@@ -114,21 +131,18 @@ public class PickBonusController : MonoBehaviour
 
     private void BindButtons()
     {
-        for (int i = 0; i < treeFlowerButtons.Count; i++)
-        {
-            int index = i;
-            if (treeFlowerButtons[i] != null)
-            {
-                treeFlowerButtons[i].onClick.AddListener(() => OnTreeFlowerClicked(index));
-            }
-        }
+        BindIndexedButtons(treeFlowerButtons, OnTreeFlowerClicked);
+        BindIndexedButtons(gridFlowerButtons, OnGridFlowerClicked);
+    }
 
-        for (int i = 0; i < gridFlowerButtons.Count; i++)
+    private static void BindIndexedButtons(List<Button> buttons, Action<int> onClicked)
+    {
+        for (int i = 0; i < buttons.Count; i++)
         {
             int index = i;
-            if (gridFlowerButtons[i] != null)
+            if (buttons[i] != null)
             {
-                gridFlowerButtons[i].onClick.AddListener(() => OnGridFlowerClicked(index));
+                buttons[i].onClick.AddListener(() => onClicked(index));
             }
         }
     }
@@ -188,7 +202,7 @@ public class PickBonusController : MonoBehaviour
             treeFlowerAnimations[pickedIndex].StartAnimation();
         }
 
-        yield return new WaitForSeconds(phase1OpenAnimDelay);
+        yield return waitPhase1OpenAnim;
 
         if (pickedIndex >= 0 && pickedIndex < treeFlowerPicksTexts.Count && treeFlowerPicksTexts[pickedIndex] != null)
         {
@@ -202,7 +216,8 @@ public class PickBonusController : MonoBehaviour
             phase1PicksPopupText.gameObject.SetActive(true);
         }
 
-        List<int> otherPicks = GetOtherPhase1PickOptions(phase1AwardedPicks);
+        PopulateOtherPhase1PickOptions(phase1AwardedPicks);
+        int otherCount = phase1OtherPicks.Count;
         int otherIndex = 0;
 
         for (int i = 0; i < treeFlowerButtons.Count; i++)
@@ -214,34 +229,46 @@ public class PickBonusController : MonoBehaviour
                 treeFlowerAnimations[i].StartAnimation();
             }
 
-            if (i < treeFlowerPicksTexts.Count && treeFlowerPicksTexts[i] != null)
+            if (i < treeFlowerPicksTexts.Count && treeFlowerPicksTexts[i] != null && otherCount > 0)
             {
-                int cosmeticValue = otherPicks[otherIndex % otherPicks.Count];
+                int cosmeticValue = phase1OtherPicks[otherIndex % otherCount];
                 otherIndex++;
                 treeFlowerPicksTexts[i].text = cosmeticValue.ToString();
                 treeFlowerPicksTexts[i].gameObject.SetActive(true);
             }
         }
 
-        yield return new WaitForSeconds(phase1PostRevealDelay);
+        yield return waitPhase1PostReveal;
 
         onPhase1CompleteCallback?.Invoke();
     }
 
-    private List<int> GetOtherPhase1PickOptions(int awarded)
+    private void PopulateOtherPhase1PickOptions(int awarded)
     {
-        var candidates = new List<int>();
-        foreach (int option in Phase1PickOptions)
+        phase1OtherPicks.Clear();
+        for (int i = 0; i < Phase1PickOptions.Length; i++)
         {
-            if (option != awarded) candidates.Add(option);
+            int option = Phase1PickOptions[i];
+            if (option != awarded)
+            {
+                phase1OtherPicks.Add(option);
+            }
         }
 
-        if (candidates.Count >= 2)
+        if (phase1OtherPicks.Count >= 2)
         {
-            return new List<int> { candidates[0], candidates[candidates.Count - 1] };
+            int first = phase1OtherPicks[0];
+            int last = phase1OtherPicks[phase1OtherPicks.Count - 1];
+            phase1OtherPicks.Clear();
+            phase1OtherPicks.Add(first);
+            phase1OtherPicks.Add(last);
         }
-
-        return new List<int> { Mathf.Max(1, awarded + 2), Mathf.Max(1, awarded - 2) };
+        else
+        {
+            phase1OtherPicks.Clear();
+            phase1OtherPicks.Add(Mathf.Max(1, awarded + 2));
+            phase1OtherPicks.Add(Mathf.Max(1, awarded - 2));
+        }
     }
 
     #endregion
@@ -260,9 +287,12 @@ public class PickBonusController : MonoBehaviour
         if (phase1Screen != null) phase1Screen.SetActive(false);
         if (phase2Screen != null) phase2Screen.SetActive(true);
 
-        sortedReveals = (completionData != null && completionData.revealed != null)
-            ? completionData.revealed.OrderBy(r => r.index).ToList()
-            : new List<PickBonusRevealData>();
+        sortedReveals.Clear();
+        if (completionData != null && completionData.revealed != null)
+        {
+            sortedReveals.AddRange(completionData.revealed);
+            sortedReveals.Sort((a, b) => a.index.CompareTo(b.index));
+        }
 
         for (int i = 0; i < gridFlowerButtons.Count; i++)
         {
@@ -327,7 +357,7 @@ public class PickBonusController : MonoBehaviour
         if (cellIndex >= 0 && cellIndex < gridFlowerOpenAnimations.Count && gridFlowerOpenAnimations[cellIndex] != null)
         {
             gridFlowerOpenAnimations[cellIndex].StartAnimation();
-            yield return new WaitForSeconds(gridOpenAnimDelay);
+            yield return waitGridOpenAnim;
             gridFlowerOpenAnimations[cellIndex].StopAnimation();
         }
 
@@ -358,7 +388,7 @@ public class PickBonusController : MonoBehaviour
             }
 
             AnimateValidComboPanels();
-            yield return new WaitForSeconds(postAllRevealsDelay);
+            yield return waitPostAllReveals;
             onPhase2CompleteCallback?.Invoke();
         }
     }
@@ -382,15 +412,12 @@ public class PickBonusController : MonoBehaviour
     {
         if (string.IsNullOrEmpty(animalId)) return null;
 
-        switch (animalId.ToLowerInvariant())
-        {
-            case "rabbit": return bunnySprite;
-            case "fox": return foxSprite;
-            case "buffalo": return bullSprite;
-            case "horse": return horseSprite;
-            case "lion": return lionSprite;
-            default: return null;
-        }
+        if (string.Equals(animalId, "rabbit", StringComparison.OrdinalIgnoreCase)) return bunnySprite;
+        if (string.Equals(animalId, "fox", StringComparison.OrdinalIgnoreCase)) return foxSprite;
+        if (string.Equals(animalId, "buffalo", StringComparison.OrdinalIgnoreCase)) return bullSprite;
+        if (string.Equals(animalId, "horse", StringComparison.OrdinalIgnoreCase)) return horseSprite;
+        if (string.Equals(animalId, "lion", StringComparison.OrdinalIgnoreCase)) return lionSprite;
+        return null;
     }
 
     private void UpdatePhase2Counters()
@@ -433,51 +460,44 @@ public class PickBonusController : MonoBehaviour
     {
         if (string.IsNullOrEmpty(animalId)) return null;
 
-        switch (animalId.ToLowerInvariant())
-        {
-            case "rabbit": return bunnyHighlights;
-            case "fox": return foxHighlights;
-            case "buffalo": return bullHighlights;
-            case "horse": return horseHighlights;
-            case "lion": return lionHighlights;
-            default: return null;
-        }
+        if (string.Equals(animalId, "rabbit", StringComparison.OrdinalIgnoreCase)) return bunnyHighlights;
+        if (string.Equals(animalId, "fox", StringComparison.OrdinalIgnoreCase)) return foxHighlights;
+        if (string.Equals(animalId, "buffalo", StringComparison.OrdinalIgnoreCase)) return bullHighlights;
+        if (string.Equals(animalId, "horse", StringComparison.OrdinalIgnoreCase)) return horseHighlights;
+        if (string.Equals(animalId, "lion", StringComparison.OrdinalIgnoreCase)) return lionHighlights;
+        return null;
     }
 
     private void AnimateValidComboPanels()
     {
         StopComboPanelAnimations();
 
-        (List<GameObject> highlights, Transform panel)[] entries =
+        TryAnimateComboPanel(bunnyHighlights, bunnyComboPanel);
+        TryAnimateComboPanel(foxHighlights, foxComboPanel);
+        TryAnimateComboPanel(bullHighlights, bullComboPanel);
+        TryAnimateComboPanel(horseHighlights, horseComboPanel);
+        TryAnimateComboPanel(lionHighlights, lionComboPanel);
+    }
+
+    private void TryAnimateComboPanel(List<GameObject> highlights, Transform panel)
+    {
+        if (panel == null || !HasActiveHighlight(highlights)) return;
+
+        if (!initialComboPanelScales.TryGetValue(panel, out Vector3 baseScale))
         {
-            (bunnyHighlights, bunnyComboPanel),
-            (foxHighlights, foxComboPanel),
-            (bullHighlights, bullComboPanel),
-            (horseHighlights, horseComboPanel),
-            (lionHighlights, lionComboPanel)
-        };
-
-        for (int i = 0; i < entries.Length; i++)
-        {
-            Transform panel = entries[i].panel;
-            if (panel == null || !HasActiveHighlight(entries[i].highlights)) continue;
-
-            if (!initialComboPanelScales.TryGetValue(panel, out Vector3 baseScale))
-            {
-                baseScale = panel.localScale;
-                initialComboPanelScales[panel] = baseScale;
-            }
-
-            panel.DOKill();
-            panel.localScale = baseScale;
-
-            Sequence pulseSeq = DOTween.Sequence();
-            pulseSeq.Append(panel.DOScale(baseScale * comboPulseShrinkScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
-            pulseSeq.Append(panel.DOScale(baseScale * comboPulseExpandScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
-            pulseSeq.Append(panel.DOScale(baseScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
-            pulseSeq.SetLoops(-1, LoopType.Restart);
-            comboPanelTweens.Add(pulseSeq);
+            baseScale = panel.localScale;
+            initialComboPanelScales[panel] = baseScale;
         }
+
+        panel.DOKill();
+        panel.localScale = baseScale;
+
+        Sequence pulseSeq = DOTween.Sequence();
+        pulseSeq.Append(panel.DOScale(baseScale * comboPulseShrinkScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
+        pulseSeq.Append(panel.DOScale(baseScale * comboPulseExpandScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
+        pulseSeq.Append(panel.DOScale(baseScale, comboPulseStepDuration).SetEase(Ease.InOutSine));
+        pulseSeq.SetLoops(-1, LoopType.Restart);
+        comboPanelTweens.Add(pulseSeq);
     }
 
     private static bool HasActiveHighlight(List<GameObject> highlights)

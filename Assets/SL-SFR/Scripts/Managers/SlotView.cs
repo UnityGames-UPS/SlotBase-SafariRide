@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using DG.Tweening;
 
-public class SlotView : MonoBehaviour
+internal class SlotView : MonoBehaviour
 {
     [Header("References")]
     [SerializeField] private GameManager gameManager;
@@ -88,7 +88,11 @@ public class SlotView : MonoBehaviour
     [Tooltip("Extra spin duration in seconds when a reel is anticipating a feature trigger")]
     [SerializeField] private float anticipationDuration = 1.5f;
     [SerializeField] private GameObject flowerCol3;
+    [SerializeField] private Image flowerCol3Image;
+    [SerializeField] private ImageAnimation flowerCol3Anim;
     [SerializeField] private GameObject flowerCol4;
+    [SerializeField] private Image flowerCol4Image;
+    [SerializeField] private ImageAnimation flowerCol4Anim;
     [SerializeField] private Sprite flowerClosedSprite;
     [SerializeField] private Sprite flowerOpenSprite;
 
@@ -106,6 +110,7 @@ public class SlotView : MonoBehaviour
     [Header("Star Boom Animation")]
     [Tooltip("Full-screen star boom animation played when win activates")]
     [SerializeField] private GameObject starAnimationObject;
+    [SerializeField] private ImageAnimation starAnimation;
     [Tooltip("Small delay before win line text pops out, so it appears out of the star explosion")]
     [SerializeField] private float starToWinTextDelay = 0.05f;
 
@@ -125,9 +130,14 @@ public class SlotView : MonoBehaviour
 
     [Header("Win Frames (Slots_Frame: 5 Columns, 3 Rows each with ImageAnimation)")]
     [SerializeField] private ColumnOverlays[] winFrameColumns = new ColumnOverlays[5];
+    [SerializeField] private ColumnWinAnimations[] winFrameAnimations = new ColumnWinAnimations[5];
 
     [Header("Win Symbols / Win Slots (WinSymbols: 5 Columns, 3 Rows each with Image)")]
     [SerializeField] private ColumnOverlays[] winSymbolColumns = new ColumnOverlays[5];
+    [SerializeField] private ColumnWinImages[] winSymbolImages = new ColumnWinImages[5];
+
+    [Header("Visible Symbol Buttons (5 Columns, 3 Rows each)")]
+    [SerializeField] private ColumnSymbolButtons[] visibleSymbolButtons = new ColumnSymbolButtons[5];
 
     [Header("Safari Ride Win Highlight Frame Animation (31 frames from Frame_Animation)")]
     [SerializeField] private List<Sprite> highlightFrameSprites = new List<Sprite>();
@@ -158,13 +168,47 @@ public class SlotView : MonoBehaviour
     private List<GameObject> pooledMysteryCoins = new List<GameObject>();
     private Coroutine mysteryCoinCoroutine;
 
+    // Cached WaitForSeconds & reusable win collections
+    private WaitForSeconds waitReelStartStagger;
+    private WaitForSeconds waitMinSpinDuration;
+    private WaitForSeconds waitAnticipation;
+    private WaitForSeconds waitReelStopStagger;
+    private WaitForSeconds waitQuickStopStagger;
+    private WaitForSeconds waitStopSettle;
+    private WaitForSeconds waitQuickStopSettle;
+    private WaitForSeconds waitStarToWinText;
+    private WaitForSeconds waitWinAnimation;
+    private WaitForSeconds waitWinSymbolLoop;
+    private WaitForSeconds waitMysteryCoinSettle;
+
+    private readonly HashSet<int> reusableTargetPositions = new HashSet<int>();
+    private readonly HashSet<int> reusableAllWinPositions = new HashSet<int>();
+    private readonly List<HashSet<int>> reusablePaylineSets = new List<HashSet<int>>();
+    private int activePaylineSetCount;
+
     #region Initialization
 
     private void Awake()
     {
+        CacheWaitTimers();
         BuildSymbolSpriteArray();
         InitializeReels();
         CacheWinOverlayComponents();
+    }
+
+    private void CacheWaitTimers()
+    {
+        waitReelStartStagger = new WaitForSeconds(reelStartStagger);
+        waitMinSpinDuration = new WaitForSeconds(minSpinDuration);
+        waitAnticipation = new WaitForSeconds(anticipationDuration);
+        waitReelStopStagger = new WaitForSeconds(reelStopStagger);
+        waitQuickStopStagger = new WaitForSeconds(quickStopStagger);
+        waitStopSettle = new WaitForSeconds(stopOvershootDuration + stopSettleDuration);
+        waitQuickStopSettle = new WaitForSeconds(quickStopDuration);
+        waitStarToWinText = new WaitForSeconds(starToWinTextDelay);
+        waitWinAnimation = new WaitForSeconds(winAnimationDuration);
+        waitWinSymbolLoop = new WaitForSeconds(winSymbolLoopDuration);
+        waitMysteryCoinSettle = new WaitForSeconds(0.25f);
     }
 
     private void CacheWinOverlayComponents()
@@ -172,29 +216,21 @@ public class SlotView : MonoBehaviour
         EnsureMysteryCoinPool();
 
         // Cache Star Boom Animation
-        if (starAnimationObject != null)
+        cachedStarAnim = starAnimation;
+        if (cachedStarAnim != null)
         {
-            var img = starAnimationObject.GetComponent<Image>();
-            if (img != null) img.raycastTarget = false;
-
-            var rt = starAnimationObject.GetComponent<RectTransform>();
-            if (rt != null && rt.sizeDelta == new Vector2(100f, 100f))
+            cachedStarAnim.doLoopAnimation = false;
+            cachedStarAnim.onLoopComplete = (count) =>
             {
-                rt.sizeDelta = new Vector2(1920f, 1080f);
-            }
-
-            cachedStarAnim = starAnimationObject.GetComponent<ImageAnimation>();
-            if (cachedStarAnim != null)
-            {
-                cachedStarAnim.doLoopAnimation = false;
-                cachedStarAnim.onLoopComplete = (count) =>
+                if (cachedStarAnim != null && !cachedStarAnim.doLoopAnimation && starAnimationObject != null)
                 {
-                    if (cachedStarAnim != null && !cachedStarAnim.doLoopAnimation && starAnimationObject != null)
-                    {
-                        starAnimationObject.SetActive(false);
-                    }
-                };
-            }
+                    starAnimationObject.SetActive(false);
+                }
+            };
+        }
+        else if (starAnimationObject != null)
+        {
+            Debug.LogWarning("[SlotView] starAnimation is not assigned in the Inspector!");
         }
         else
         {
@@ -205,36 +241,16 @@ public class SlotView : MonoBehaviour
         {
             for (int r = 0; r < 3; r++)
             {
-                // Cache Win Symbol Images
-                if (winSymbolColumns != null && c < winSymbolColumns.Length && winSymbolColumns[c]?.rows != null && r < winSymbolColumns[c].rows.Length)
+                if (winSymbolImages != null && c < winSymbolImages.Length && winSymbolImages[c]?.rows != null && r < winSymbolImages[c].rows.Length)
                 {
-                    var go = winSymbolColumns[c].rows[r];
-                    if (go != null)
-                    {
-                        cachedWinSymbolImages[c, r] = go.GetComponent<Image>();
-                    }
+                    cachedWinSymbolImages[c, r] = winSymbolImages[c].rows[r];
                 }
 
-                // Cache Win Frame Animations
-                GameObject frameGO = null;
-                if (winFrameColumns != null && c < winFrameColumns.Length && winFrameColumns[c]?.rows != null && r < winFrameColumns[c].rows.Length)
+                if (winFrameAnimations != null && c < winFrameAnimations.Length && winFrameAnimations[c]?.rows != null && r < winFrameAnimations[c].rows.Length)
                 {
-                    frameGO = winFrameColumns[c].rows[r];
-                }
-
-                if (frameGO != null)
-                {
-                    var anim = frameGO.GetComponent<ImageAnimation>();
+                    var anim = winFrameAnimations[c].rows[r];
                     if (anim != null)
                     {
-                        if ((anim.textureArray == null || anim.textureArray.Count == 0) && highlightFrameSprites != null && highlightFrameSprites.Count > 0)
-                        {
-                            anim.textureArray = highlightFrameSprites;
-                        }
-                        if (anim.rendererDelegate == null)
-                        {
-                            anim.rendererDelegate = frameGO.GetComponent<Image>();
-                        }
                         anim.doLoopAnimation = true;
                         cachedWinFrameAnims[c, r] = anim;
                     }
@@ -346,7 +362,6 @@ public class SlotView : MonoBehaviour
             }
         }
 
-        HideAllWinLineTexts();
         HidePhase1TotalWinText();
         if (symbolInfoCard) symbolInfoCard.HideCard();
 
@@ -373,31 +388,21 @@ public class SlotView : MonoBehaviour
         }
     }
 
-    private void DisableAllHighlightFrames()
-    {
-        DisableAllOverlays();
-    }
-
     private void SetupSymbolButtons()
     {
-        if (reelImagesList == null) return;
+        if (visibleSymbolButtons == null) return;
         int rowCount = (gameManager != null && gameManager.gameConfig != null) ? gameManager.gameConfig.rowCount : 3;
 
-        for (int col = 0; col < reelImagesList.Count; col++)
+        for (int col = 0; col < visibleSymbolButtons.Length; col++)
         {
-            var reel = reelImagesList[col];
-            if (reel == null || reel.images == null) continue;
+            var colButtons = visibleSymbolButtons[col];
+            if (colButtons == null || colButtons.rows == null) continue;
 
-            for (int row = 0; row < rowCount; row++)
+            for (int row = 0; row < rowCount && row < colButtons.rows.Length; row++)
             {
-                Image img = GetVisibleImage(col, row);
-                if (img != null)
+                SymbolButtonHandler btnHandler = colButtons.rows[row];
+                if (btnHandler != null)
                 {
-                    SymbolButtonHandler btnHandler = img.GetComponent<SymbolButtonHandler>();
-                    if (btnHandler == null)
-                    {
-                        btnHandler = img.gameObject.AddComponent<SymbolButtonHandler>();
-                    }
                     btnHandler.Init(col, row, this);
                 }
             }
@@ -544,9 +549,9 @@ public class SlotView : MonoBehaviour
     // 11: RedStrawberry (scatterPick), 13: BlueBerries (scatterFree)
     private readonly List<int> baseSymbolIds = new List<int> { 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13 };
 
-    public int VisibleStartIndex => visibleStartIndex;
+    internal int VisibleStartIndex => visibleStartIndex;
 
-    public Image GetVisibleImage(int col, int row)
+    private Image GetVisibleImage(int col, int row)
     {
         if (col < 0 || col >= reelImagesList.Count) return null;
         var reel = reelImagesList[col];
@@ -561,8 +566,6 @@ public class SlotView : MonoBehaviour
         int randomIndex = Random.Range(0, baseSymbolIds.Count);
         return baseSymbolIds[randomIndex];
     }
-
-    private int GetRandomRegularSymbolId() => GetRandomBaseSymbolId();
 
     private void SetReelSymbols(int columnIndex, List<int> visibleSymbolIds, bool isInitial = false)
     {
@@ -681,7 +684,7 @@ public class SlotView : MonoBehaviour
             InitializeLoopingTween(col);
             if (reelStartStagger > 0f)
             {
-                yield return new WaitForSeconds(reelStartStagger);
+                yield return waitReelStartStagger;
             }
         }
     }
@@ -748,10 +751,11 @@ public class SlotView : MonoBehaviour
 
         if (!isQuickStop && minSpinDuration > 0f)
         {
-            yield return new WaitForSeconds(minSpinDuration);
+            yield return waitMinSpinDuration;
         }
 
         float stagger = isQuickStop ? quickStopStagger : reelStopStagger;
+        WaitForSeconds staggerWait = isQuickStop ? waitQuickStopStagger : waitReelStopStagger;
         int strawberryCount = 0;
         int blueberryCount = 0;
 
@@ -760,7 +764,7 @@ public class SlotView : MonoBehaviour
             // Ensure slot 4's flower (flowerCol3) is turned off before starting animation/spin of slot 5 (col 4)
             if (col == 4)
             {
-                ResetSingleFlower(flowerCol3);
+                ResetSingleFlower(flowerCol3, flowerCol3Image, flowerCol3Anim);
             }
 
             // Anticipation check on reels 3 and 4 (the 4th and 5th reels)
@@ -769,7 +773,7 @@ public class SlotView : MonoBehaviour
             if (!isQuickStop && shouldTease)
             {
                 TriggerAnticipation(col);
-                yield return new WaitForSeconds(anticipationDuration);
+                yield return waitAnticipation;
             }
 
             StopSingleReel(col, resultMatrix[col], isQuickStop);
@@ -777,11 +781,11 @@ public class SlotView : MonoBehaviour
             // Once reel 3 (slot 4) stops and displays its result, turn its flower off immediately!
             if (col == 3)
             {
-                ResetSingleFlower(flowerCol3);
+                ResetSingleFlower(flowerCol3, flowerCol3Image, flowerCol3Anim);
             }
             else if (col == 4)
             {
-                ResetSingleFlower(flowerCol4);
+                ResetSingleFlower(flowerCol4, flowerCol4Image, flowerCol4Anim);
             }
 
             // Count landed feature scatters on this reel (strawberry and blueberry)
@@ -800,12 +804,11 @@ public class SlotView : MonoBehaviour
 
             if (!isQuickStop && stagger > 0f)
             {
-                yield return new WaitForSeconds(stagger);
+                yield return staggerWait;
             }
         }
 
-        float longestDuration = isQuickStop ? quickStopDuration : (stopOvershootDuration + stopSettleDuration);
-        yield return new WaitForSeconds(longestDuration);
+        yield return isQuickStop ? waitQuickStopSettle : waitStopSettle;
 
         // All reels have finished spinning and final result is now displayed -> stop flower tease animations
         ResetFlowers();
@@ -836,44 +839,33 @@ public class SlotView : MonoBehaviour
         // 3. Elastic settling stop
         if (isQuickStop)
         {
-            Sequence quickStopSequence = DOTween.Sequence();
-            slotRect.anchoredPosition = new Vector2(slotRect.anchoredPosition.x, restingAnchoredY);
-            quickStopSequence.Append(
-                slotRect.DOAnchorPosY(restingAnchoredY - quickStopOvershoot, quickStopDuration * 0.3f)
-                    .SetEase(Ease.OutQuad)
-            );
-            quickStopSequence.Append(
-                slotRect.DOAnchorPosY(restingAnchoredY, quickStopDuration * 0.7f)
-                    .SetEase(Ease.InOutQuad)
-            );
-            quickStopSequence.OnComplete(() => PlayStopAnimationsForColumn(columnIndex));
-            quickStopSequence.Play();
-
-            if (spinTweens.Count <= columnIndex)
-                spinTweens.Add(quickStopSequence);
-            else
-                spinTweens[columnIndex] = quickStopSequence;
+            PlayReelStopTween(columnIndex, slotRect, quickStopOvershoot, quickStopDuration * 0.3f, quickStopDuration * 0.7f, Ease.InOutQuad);
         }
         else
         {
-            Sequence stopSequence = DOTween.Sequence();
-            slotRect.anchoredPosition = new Vector2(slotRect.anchoredPosition.x, restingAnchoredY);
-            stopSequence.Append(
-                slotRect.DOAnchorPosY(restingAnchoredY - stopOvershootDistance, stopOvershootDuration)
-                    .SetEase(Ease.OutQuad)
-            );
-            stopSequence.Append(
-                slotRect.DOAnchorPosY(restingAnchoredY, stopSettleDuration)
-                    .SetEase(Ease.OutBack)
-            );
-            stopSequence.OnComplete(() => PlayStopAnimationsForColumn(columnIndex));
-            stopSequence.Play();
-
-            if (spinTweens.Count <= columnIndex)
-                spinTweens.Add(stopSequence);
-            else
-                spinTweens[columnIndex] = stopSequence;
+            PlayReelStopTween(columnIndex, slotRect, stopOvershootDistance, stopOvershootDuration, stopSettleDuration, Ease.OutBack);
         }
+    }
+
+    private void PlayReelStopTween(int columnIndex, RectTransform slotRect, float overshoot, float overshootDur, float settleDur, Ease settleEase)
+    {
+        Sequence stopSequence = DOTween.Sequence();
+        slotRect.anchoredPosition = new Vector2(slotRect.anchoredPosition.x, restingAnchoredY);
+        stopSequence.Append(
+            slotRect.DOAnchorPosY(restingAnchoredY - overshoot, overshootDur)
+                .SetEase(Ease.OutQuad)
+        );
+        stopSequence.Append(
+            slotRect.DOAnchorPosY(restingAnchoredY, settleDur)
+                .SetEase(settleEase)
+        );
+        stopSequence.OnComplete(() => PlayStopAnimationsForColumn(columnIndex));
+        stopSequence.Play();
+
+        if (spinTweens.Count <= columnIndex)
+            spinTweens.Add(stopSequence);
+        else
+            spinTweens[columnIndex] = stopSequence;
     }
 
     private void TriggerAnticipation(int col)
@@ -883,26 +875,24 @@ public class SlotView : MonoBehaviour
 
         if (col == 3)
         {
-            AnimateFlowerOpen(flowerCol3);
+            AnimateFlowerOpen(flowerCol3, flowerCol3Image, flowerCol3Anim);
         }
         else if (col == 4)
         {
-            AnimateFlowerOpen(flowerCol4);
+            AnimateFlowerOpen(flowerCol4, flowerCol4Image, flowerCol4Anim);
         }
     }
 
-    private void AnimateFlowerOpen(GameObject flowerGO)
+    private void AnimateFlowerOpen(GameObject flowerGO, Image img, ImageAnimation anim)
     {
         if (flowerGO == null) return;
         flowerGO.SetActive(true);
 
-        Image img = flowerGO.GetComponent<Image>();
         if (img != null && flowerOpenSprite != null)
         {
             img.sprite = flowerOpenSprite;
         }
 
-        ImageAnimation anim = flowerGO.GetComponent<ImageAnimation>();
         if (anim != null)
         {
             anim.StartAnimation();
@@ -920,23 +910,21 @@ public class SlotView : MonoBehaviour
 
     private void ResetFlowers()
     {
-        ResetSingleFlower(flowerCol3);
-        ResetSingleFlower(flowerCol4);
+        ResetSingleFlower(flowerCol3, flowerCol3Image, flowerCol3Anim);
+        ResetSingleFlower(flowerCol4, flowerCol4Image, flowerCol4Anim);
     }
 
-    private void ResetSingleFlower(GameObject flowerGO)
+    private void ResetSingleFlower(GameObject flowerGO, Image img, ImageAnimation anim)
     {
         if (flowerGO == null) return;
         flowerGO.transform.DOKill();
         flowerGO.transform.localScale = Vector3.one;
 
-        ImageAnimation anim = flowerGO.GetComponent<ImageAnimation>();
         if (anim != null)
         {
             anim.StopAnimation();
             anim.CancelInvoke();
         }
-        Image img = flowerGO.GetComponent<Image>();
         if (img != null && flowerClosedSprite != null)
         {
             img.sprite = flowerClosedSprite;
@@ -987,7 +975,7 @@ public class SlotView : MonoBehaviour
 
     #region Stop Symbol Animations
 
-    public bool IsWildSymbol(int symId)
+    private bool IsWildSymbol(int symId)
     {
         // Wild variants: ID 1 (Gold Coin), ID 12 (Gold Strawberry), ID 14 (Gold Berries)
         // Note: ID 10 is Green Gem (regular base symbol) and is NOT wild.
@@ -1001,19 +989,19 @@ public class SlotView : MonoBehaviour
         return false;
     }
 
-    public bool IsStrawberrySymbol(int symId)
+    private bool IsStrawberrySymbol(int symId)
     {
         // Strawberry feature symbols: ID 11 (Red Strawberry), ID 12 (Gold Strawberry)
         return symId == 11 || symId == 12;
     }
 
-    public bool IsBlueberrySymbol(int symId)
+    private bool IsBlueberrySymbol(int symId)
     {
         // Blueberry feature symbols: ID 13 (Blueberry), ID 14 (Gold Berries)
         return symId == 13 || symId == 14;
     }
 
-    public bool IsScatterSymbol(int symId)
+    private bool IsScatterSymbol(int symId)
     {
         return IsStrawberrySymbol(symId) || IsBlueberrySymbol(symId);
     }
@@ -1033,10 +1021,10 @@ public class SlotView : MonoBehaviour
         KillWinTweens();
 
         List<int> scatterIds = gameManager?.gameConfig?.freeGameScatterSymbolIds;
-        HashSet<int> scatterPositions = CollectPositionsBySymbolIds(scatterIds);
-        if (scatterPositions.Count > 0)
+        CollectPositionsBySymbolIds(scatterIds, reusableTargetPositions);
+        if (reusableTargetPositions.Count > 0)
         {
-            HighlightWinningPositions(scatterPositions);
+            HighlightWinningPositions(reusableTargetPositions);
         }
     }
 
@@ -1047,24 +1035,24 @@ public class SlotView : MonoBehaviour
         KillWinTweens();
         AudioManager.Instance?.PlayWinLinePhase1Start();
 
-        HashSet<int> triggerPositions = CollectPickBonusTriggerPositions();
-        if (triggerPositions.Count > 0)
+        CollectPickBonusTriggerPositions(reusableTargetPositions);
+        if (reusableTargetPositions.Count > 0)
         {
-            HighlightWinningPositions(triggerPositions);
+            HighlightWinningPositions(reusableTargetPositions);
         }
     }
 
-    private HashSet<int> CollectPickBonusTriggerPositions()
+    private void CollectPickBonusTriggerPositions(HashSet<int> positions)
     {
         List<int> triggerIds = gameManager?.gameConfig?.pickBonusTriggerSymbolIds;
         List<int> targetIds = (triggerIds != null && triggerIds.Count > 0) ? triggerIds : DefaultPickBonusTriggerIds;
-        return CollectPositionsBySymbolIds(targetIds);
+        CollectPositionsBySymbolIds(targetIds, positions);
     }
 
-    private HashSet<int> CollectPositionsBySymbolIds(List<int> targetSymbolIds)
+    private void CollectPositionsBySymbolIds(List<int> targetSymbolIds, HashSet<int> positions)
     {
-        var positions = new HashSet<int>();
-        if (currentDisplayMatrix == null || targetSymbolIds == null || targetSymbolIds.Count == 0) return positions;
+        positions.Clear();
+        if (currentDisplayMatrix == null || targetSymbolIds == null || targetSymbolIds.Count == 0) return;
 
         int rowLimit = (gameManager != null && gameManager.gameConfig != null) ? gameManager.gameConfig.rowCount : 3;
 
@@ -1079,8 +1067,6 @@ public class SlotView : MonoBehaviour
                 }
             }
         }
-
-        return positions;
     }
 
     #endregion
@@ -1096,21 +1082,34 @@ public class SlotView : MonoBehaviour
         }
 
         KillWinTweens();
-        winAnimationCoroutine = StartCoroutine(PlayWinPresentation(winLines ?? new List<WinLine>(), onComplete));
+        winAnimationCoroutine = StartCoroutine(PlayWinPresentation(winLines, onComplete));
     }
 
-    private HashSet<int> CollectPaylinePositions(WinLine winLine)
+    private HashSet<int> AcquirePaylineSet()
     {
-        var positions = new HashSet<int>();
-        if (winLine == null) return positions;
+        if (activePaylineSetCount >= reusablePaylineSets.Count)
+        {
+            reusablePaylineSets.Add(new HashSet<int>());
+        }
+
+        var set = reusablePaylineSets[activePaylineSetCount];
+        set.Clear();
+        activePaylineSetCount++;
+        return set;
+    }
+
+    private bool CollectPaylinePositions(WinLine winLine, HashSet<int> positions)
+    {
+        positions.Clear();
+        if (winLine == null) return false;
 
         if (winLine.positions != null && winLine.positions.Count > 0)
         {
-            foreach (int flatIndex in winLine.positions)
+            for (int i = 0; i < winLine.positions.Count; i++)
             {
-                positions.Add(flatIndex);
+                positions.Add(winLine.positions[i]);
             }
-            return positions;
+            return positions.Count > 0;
         }
 
         if (gameManager?.gameConfig?.paylines != null && winLine.lineId >= 0 && winLine.lineId < gameManager.gameConfig.paylines.Count)
@@ -1124,37 +1123,45 @@ public class SlotView : MonoBehaviour
             }
         }
 
-        return positions;
+        return positions.Count > 0;
     }
 
     private IEnumerator PlayWinPresentation(List<WinLine> winLines, System.Action onComplete)
     {
         // 1. Collect per-payline position sets and union all winning positions for Phase 1
-        var paylinePositionSets = new List<HashSet<int>>();
-        var allWinPositions = new HashSet<int>();
+        activePaylineSetCount = 0;
+        reusableAllWinPositions.Clear();
         double totalWinAmount = 0;
 
         if (winLines != null)
         {
-            foreach (var winLine in winLines)
+            for (int i = 0; i < winLines.Count; i++)
             {
+                var winLine = winLines[i];
                 totalWinAmount += winLine.winAmount;
-                HashSet<int> linePositions = CollectPaylinePositions(winLine);
-                if (linePositions.Count > 0)
+                HashSet<int> linePositions = AcquirePaylineSet();
+                if (CollectPaylinePositions(winLine, linePositions))
                 {
-                    paylinePositionSets.Add(linePositions);
-                    allWinPositions.UnionWith(linePositions);
+                    reusableAllWinPositions.UnionWith(linePositions);
+                }
+                else
+                {
+                    activePaylineSetCount--;
                 }
             }
         }
 
         if (gameManager?.lastResult?.pickBonusData != null && gameManager.lastResult.pickBonusData.triggered)
         {
-            HashSet<int> pickTriggerPositions = CollectPickBonusTriggerPositions();
+            HashSet<int> pickTriggerPositions = AcquirePaylineSet();
+            CollectPickBonusTriggerPositions(pickTriggerPositions);
             if (pickTriggerPositions.Count > 0)
             {
-                paylinePositionSets.Add(pickTriggerPositions);
-                allWinPositions.UnionWith(pickTriggerPositions);
+                reusableAllWinPositions.UnionWith(pickTriggerPositions);
+            }
+            else
+            {
+                activePaylineSetCount--;
             }
         }
 
@@ -1164,7 +1171,7 @@ public class SlotView : MonoBehaviour
         }
 
         // Fallback: if no payline positions were resolved but totalWinAmount > 0, find matching line symbols
-        if (allWinPositions.Count == 0 && totalWinAmount > 0 && currentDisplayMatrix != null)
+        if (reusableAllWinPositions.Count == 0 && totalWinAmount > 0 && currentDisplayMatrix != null)
         {
             int rowCount = (gameManager != null && gameManager.gameConfig != null) ? gameManager.gameConfig.rowCount : 3;
             for (int r = 0; r < rowCount; r++)
@@ -1183,37 +1190,35 @@ public class SlotView : MonoBehaviour
                     }
                     if (matchLen >= 3)
                     {
-                        var fallbackLine = new HashSet<int>();
+                        var fallbackLine = AcquirePaylineSet();
                         for (int c = 0; c < matchLen; c++) fallbackLine.Add(r * 5 + c);
-                        paylinePositionSets.Add(fallbackLine);
-                        allWinPositions.UnionWith(fallbackLine);
+                        reusableAllWinPositions.UnionWith(fallbackLine);
                     }
                 }
             }
-            if (allWinPositions.Count == 0)
+            if (reusableAllWinPositions.Count == 0)
             {
-                var defaultLine = new HashSet<int>();
+                var defaultLine = AcquirePaylineSet();
                 for (int c = 0; c < 3; c++) defaultLine.Add(1 * 5 + c);
-                paylinePositionSets.Add(defaultLine);
-                allWinPositions.UnionWith(defaultLine);
+                reusableAllWinPositions.UnionWith(defaultLine);
             }
         }
 
-        Debug.Log($"[PlayWinPresentation] Phase 1: Highlighting {allWinPositions.Count} winning icons across {paylinePositionSets.Count} paylines");
+        Debug.Log($"[PlayWinPresentation] Phase 1: Highlighting {reusableAllWinPositions.Count} winning icons across {activePaylineSetCount} paylines");
 
         // Phase 1: Star boom, Total Win text, and all winning symbols highlighted simultaneously
         PlayStarAnimation();
 
         if (starToWinTextDelay > 0)
         {
-            yield return new WaitForSeconds(starToWinTextDelay);
+            yield return waitStarToWinText;
         }
 
         ShowPhase1TotalWin(totalWinAmount);
         AudioManager.Instance?.PlayWinLinePhase1Start();
-        HighlightWinningPositions(allWinPositions);
+        HighlightWinningPositions(reusableAllWinPositions);
 
-        yield return new WaitForSeconds(winAnimationDuration);
+        yield return waitWinAnimation;
 
         // Notify GameManager after Phase 1 so autoplay/free spins/popups/controls proceed normally
         onComplete?.Invoke();
@@ -1229,14 +1234,14 @@ public class SlotView : MonoBehaviour
         HidePhase1TotalWinText();
 
         // Phase 2: Cycle through individual winning paylines indefinitely until next spin
-        if (paylinePositionSets.Count > 1)
+        if (activePaylineSetCount > 1)
         {
             while (true)
             {
-                for (int i = 0; i < paylinePositionSets.Count; i++)
+                for (int i = 0; i < activePaylineSetCount; i++)
                 {
-                    HighlightWinningPositions(paylinePositionSets[i]);
-                    yield return new WaitForSeconds(winSymbolLoopDuration);
+                    HighlightWinningPositions(reusablePaylineSets[i]);
+                    yield return waitWinSymbolLoop;
                 }
             }
         }
@@ -1296,47 +1301,6 @@ public class SlotView : MonoBehaviour
                     if (winImg != null)
                     {
                         winImg.gameObject.SetActive(false);
-                    }
-                }
-            }
-        }
-    }
-
-    private void ShowWinLineTextOnIcon(int col, int row, double winAmount)
-    {
-        Image symbolImage = GetVisibleImage(col, row);
-        if (symbolImage == null) return;
-
-        Transform textTransform = symbolImage.transform.Find("WinLineText");
-        if (textTransform != null)
-        {
-            var tmpText = textTransform.GetComponent<TMPro.TMP_Text>();
-            if (tmpText != null)
-            {
-                tmpText.text = winAmount.ToString("0.###");
-            }
-            AnimateTextScaleAppear(textTransform);
-        }
-    }
-
-    private void HideAllWinLineTexts()
-    {
-        if (reelImagesList == null) return;
-        foreach (var reel in reelImagesList)
-        {
-            if (reel.images != null)
-            {
-                foreach (var image in reel.images)
-                {
-                    if (image != null)
-                    {
-                        Transform textTransform = image.transform.Find("WinLineText");
-                        if (textTransform != null)
-                        {
-                            textTransform.DOKill();
-                            textTransform.localScale = Vector3.one;
-                            textTransform.gameObject.SetActive(false);
-                        }
                     }
                 }
             }
@@ -1611,14 +1575,14 @@ public class SlotView : MonoBehaviour
         yield return masterSeq.WaitForCompletion();
 
         // Brief settling pause after all coins have fallen
-        yield return new WaitForSeconds(0.25f);
+        yield return waitMysteryCoinSettle;
 
         mysteryCoinCoroutine = null;
         onComplete?.Invoke();
     }
 
     [ContextMenu("Test Mystery Coin Fall (3 Coins)")]
-    public void TestMysteryCoinFall()
+    private void TestMysteryCoinFall()
     {
         var testPositions = new List<ServerPosition>
         {
@@ -1638,7 +1602,7 @@ public class SlotView : MonoBehaviour
     }
 
     [ContextMenu("Test Mystery Coin Fall (Random 2-7 Coins)")]
-    public void TestMysteryCoinFallRandom()
+    private void TestMysteryCoinFallRandom()
     {
         int coinCount = UnityEngine.Random.Range(2, 8); // 2 to 7
         List<int> availableIndices = new List<int>();
@@ -1691,4 +1655,25 @@ public class ColumnOverlays
 {
     [Tooltip("Row 0 = top, Row 1, Row 2 = bottom")]
     public GameObject[] rows = new GameObject[3];
+}
+
+[System.Serializable]
+public class ColumnWinImages
+{
+    [Tooltip("Row 0 = top, Row 1, Row 2 = bottom")]
+    public Image[] rows = new Image[3];
+}
+
+[System.Serializable]
+public class ColumnWinAnimations
+{
+    [Tooltip("Row 0 = top, Row 1, Row 2 = bottom")]
+    public ImageAnimation[] rows = new ImageAnimation[3];
+}
+
+[System.Serializable]
+public class ColumnSymbolButtons
+{
+    [Tooltip("Row 0 = top, Row 1, Row 2 = bottom")]
+    public SymbolButtonHandler[] rows = new SymbolButtonHandler[3];
 }

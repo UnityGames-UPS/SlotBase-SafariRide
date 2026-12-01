@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class AudioManager : MonoBehaviour
+internal class AudioManager : MonoBehaviour
 {
     internal static AudioManager Instance { get; private set; }
 
@@ -146,19 +146,22 @@ public class AudioManager : MonoBehaviour
         source.loop = false;
     }
 
+    private void StopSourceIfClip(AudioSource source, AudioClip clip)
+    {
+        if (source != null && source.clip == clip)
+        {
+            StopSource(source);
+        }
+    }
+
     // 1. Game Main BG
     internal void PlayBgMusic()
     {
         if (bgMusicSource == null || clipGameMainBg == null) return;
         if (bgMusicSource.isPlaying && bgMusicSource.clip == clipGameMainBg) return;
 
-        bgMusicSource.clip   = clipGameMainBg;
-        bgMusicSource.loop   = true;
-        bgMusicSource.volume = _musicEnabled ? _musicVolume : 0f;
-        bgMusicSource.Play();
+        PlayLoop(bgMusicSource, clipGameMainBg);
     }
-
-    internal void PlayMainBg() => PlayBgMusic();
 
     internal void StopBgMusic()
     {
@@ -170,9 +173,6 @@ public class AudioManager : MonoBehaviour
     {
         PlayUISound(clipBetPlusMinus);
     }
-
-    internal void PlayBetPlus()  => PlayBetPlusMinus();
-    internal void PlayBetMinus() => PlayBetPlusMinus();
 
     // 3. Max Bet Reached
     internal void PlayMaxBetReached()
@@ -189,10 +189,7 @@ public class AudioManager : MonoBehaviour
 
     internal void StopFeatureTriggerLoop()
     {
-        if (uiSource != null && uiSource.clip == clipFeatureTriggerLoop)
-        {
-            StopSource(uiSource);
-        }
+        StopSourceIfClip(uiSource, clipFeatureTriggerLoop);
     }
 
     // 5. Win Object BG (Play at Open)
@@ -204,14 +201,8 @@ public class AudioManager : MonoBehaviour
 
     internal void StopWinObjectBg()
     {
-        if (uiSource != null && uiSource.clip == clipWinObjectBg)
-        {
-            StopSource(uiSource);
-        }
-        if (reserveSource != null && reserveSource.clip == clipWinObjectBg)
-        {
-            StopSource(reserveSource);
-        }
+        StopSourceIfClip(uiSource, clipWinObjectBg);
+        StopSourceIfClip(reserveSource, clipWinObjectBg);
     }
 
     // 6. Spin / Stop / Take / AutoplayStop Btn Sound
@@ -220,27 +211,17 @@ public class AudioManager : MonoBehaviour
         PlayUISound(clipPrimaryActionButton != null ? clipPrimaryActionButton : clipGeneralButtonClick);
     }
 
-    internal void PlaySpinStart()    => PlayPrimaryActionButton();
-    internal void PlaySpinStop()     => PlayPrimaryActionButton();
-    internal void PlayTakeButton()   => PlayPrimaryActionButton();
-    internal void PlayAutoplayStop() => PlayPrimaryActionButton();
-
     // 7. General Button Click
     internal void PlayButton()
     {
         PlayUISound(clipGeneralButtonClick);
     }
 
-    internal void PlayGeneralButtonClick() => PlayButton();
-
     // 8. Popup Open Close Sound
     internal void PlayPopupOpenClose()
     {
         PlayUISound(clipPopupOpenClose != null ? clipPopupOpenClose : clipGeneralButtonClick);
     }
-
-    internal void PlayPopupClose() => PlayPopupOpenClose();
-    internal void PlayPopupOpen()  => PlayPopupOpenClose();
 
     // 9. Autoplay Panel Open Sound
     internal void PlayAutoplayPanelOpen()

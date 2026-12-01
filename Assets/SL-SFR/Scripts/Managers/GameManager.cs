@@ -837,7 +837,7 @@ public class GameManager : MonoBehaviour
     {
         isExitingFreeSpins = true;
         freeSpinsRemaining = 0;
-        AudioManager.Instance?.PlayMainBg();
+        AudioManager.Instance?.PlayBgMusic();
 
         uiManager.OnFreeSpinsEnded(totalRoundWin, totalSpinsUsed);
     }

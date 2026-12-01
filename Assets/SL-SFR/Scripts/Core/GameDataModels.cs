@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Newtonsoft.Json;
 
 #region Server Communication Models
@@ -541,9 +540,15 @@ public static class InitDataConverter
         // Identify wild symbols from backend wildRules
         if (serverData.features?.wildRules != null)
         {
-            HashSet<int> wildIds = serverData.features.wildRules
-                .Select(rule => rule.symbolId)
-                .ToHashSet();
+            var wildIds = new HashSet<int>();
+            for (int i = 0; i < serverData.features.wildRules.Count; i++)
+            {
+                var rule = serverData.features.wildRules[i];
+                if (rule != null)
+                {
+                    wildIds.Add(rule.symbolId);
+                }
+            }
 
             foreach (var symbol in config.symbols)
             {
@@ -802,10 +807,7 @@ public static class InitDataConverter
                 var flatPositions = new List<int>();
                 if (serverWin.matchedPositions != null && serverWin.matchedPositions.Count > 0)
                 {
-                    foreach (var pos in serverWin.matchedPositions)
-                    {
-                        flatPositions.Add(pos.row * 5 + pos.col);
-                    }
+                    AddMatchedPositions(serverWin.matchedPositions, flatPositions);
                 }
                 else if (gameConfig != null && gameConfig.paylines != null && serverWin.lineIndex >= 0 && serverWin.lineIndex < gameConfig.paylines.Count)
                 {
@@ -838,13 +840,7 @@ public static class InitDataConverter
             foreach (var waysWin in serverWaysWins)
             {
                 var flatPositions = new List<int>();
-                if (waysWin.matchedPositions != null)
-                {
-                    foreach (var pos in waysWin.matchedPositions)
-                    {
-                        flatPositions.Add(pos.row * 5 + pos.col);
-                    }
-                }
+                AddMatchedPositions(waysWin.matchedPositions, flatPositions);
 
                 winLines.Add(new WinLine
                 {
@@ -857,6 +853,17 @@ public static class InitDataConverter
         }
 
         return winLines;
+    }
+
+    private static void AddMatchedPositions(List<ServerPosition> source, List<int> destination)
+    {
+        if (source == null) return;
+
+        for (int i = 0; i < source.Count; i++)
+        {
+            var pos = source[i];
+            destination.Add(pos.row * 5 + pos.col);
+        }
     }
 }
 

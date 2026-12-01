@@ -1,12 +1,15 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 
-public class SymbolInfoCard : MonoBehaviour
+internal class SymbolInfoCard : MonoBehaviour
 {
     [Header("UI Component References")]
+    [SerializeField] private RectTransform rectTransform;
     [SerializeField] private Image cardBgImage;
     [SerializeField] private TMP_Text infoText;
 
@@ -39,7 +42,8 @@ public class SymbolInfoCard : MonoBehaviour
         { 14, "Coins can replace any icon except wild and scatter and bonus and scatterWild and bonusWild" }
     };
 
-    private RectTransform rectTransform;
+    private readonly StringBuilder payoutTextBuilder = new StringBuilder(128);
+    private WaitForSeconds waitAutoClose;
     private int activeCol = -1;
     private int activeRow = -1;
     private int activeSymbolId = -1;
@@ -48,24 +52,15 @@ public class SymbolInfoCard : MonoBehaviour
 
     private void Awake()
     {
-        rectTransform = GetComponent<RectTransform>();
+        waitAutoClose = new WaitForSeconds(autoCloseDuration);
     }
 
-    private Sprite GetRightSideSprite()
+    private static Sprite ResolveSideSprite(Sprite primary, Sprite fallback)
     {
-        if (rightSideCardSprite != null) return rightSideCardSprite;
-        if (leftPointSprite != null) return leftPointSprite;
-        return null;
+        return primary != null ? primary : fallback;
     }
 
-    private Sprite GetLeftSideSprite()
-    {
-        if (leftSideCardSprite != null) return leftSideCardSprite;
-        if (rightPointSprite != null) return rightPointSprite;
-        return null;
-    }
-
-    public void ShowCard(int symbolId, int colIndex, int rowIndex, RectTransform symbolRect, GameManager gameManager)
+    internal void ShowCard(int symbolId, int colIndex, int rowIndex, RectTransform symbolRect, GameManager gameManager)
     {
         // Toggle hide if clicking the exact same symbol position while visible
         if (gameObject.activeSelf && activeCol == colIndex && activeRow == rowIndex)
@@ -74,34 +69,31 @@ public class SymbolInfoCard : MonoBehaviour
             return;
         }
 
-        // Cancel any active auto-close timer
-        if (autoCloseCoroutine != null)
-        {
-            StopCoroutine(autoCloseCoroutine);
-            autoCloseCoroutine = null;
-        }
+        StopAutoCloseTimer();
 
         activeCol = colIndex;
         activeRow = rowIndex;
         activeSymbolId = symbolId;
         cachedGameManager = gameManager;
 
-        if (rectTransform == null)
-            rectTransform = GetComponent<RectTransform>();
-
         // 1. Position Card based on Reel / Slot Column Index
         // Columns 0 & 1 (1st and 2nd slot): RIGHT side of symbol
         // Columns 2, 3, 4 (3rd, 4th, 5th slot): LEFT side of symbol
-        Vector3 symbolWorldPos = symbolRect != null ? symbolRect.position : transform.position;
-        Vector3 localPos = transform.parent != null ? transform.parent.InverseTransformPoint(symbolWorldPos) : symbolWorldPos;
+        if (rectTransform != null)
+        {
+            Vector3 symbolWorldPos = symbolRect != null ? symbolRect.position : transform.position;
+            Vector3 localPos = transform.parent != null ? transform.parent.InverseTransformPoint(symbolWorldPos) : symbolWorldPos;
 
-        float offsetDir = (colIndex < 2) ? Mathf.Abs(xSpacing) : -Mathf.Abs(xSpacing);
-        rectTransform.localPosition = new Vector3(localPos.x + offsetDir, localPos.y + yOffset, localPos.z);
+            float offsetDir = (colIndex < 2) ? Mathf.Abs(xSpacing) : -Mathf.Abs(xSpacing);
+            rectTransform.localPosition = new Vector3(localPos.x + offsetDir, localPos.y + yOffset, localPos.z);
+        }
 
         // 2. Change Sprite Based on Side
         if (cardBgImage != null)
         {
-            Sprite targetSprite = (colIndex < 2) ? GetRightSideSprite() : GetLeftSideSprite();
+            Sprite targetSprite = (colIndex < 2)
+                ? ResolveSideSprite(rightSideCardSprite, leftPointSprite)
+                : ResolveSideSprite(leftSideCardSprite, rightPointSprite);
             if (targetSprite != null)
             {
                 cardBgImage.sprite = targetSprite;
@@ -114,27 +106,38 @@ public class SymbolInfoCard : MonoBehaviour
         gameObject.SetActive(true);
 
         // 4. Start 1.5s Auto Close Timer
-        autoCloseCoroutine = StartCoroutine(AutoCloseTimer(autoCloseDuration));
+        RestartAutoCloseTimer();
     }
 
-    private IEnumerator AutoCloseTimer(float duration)
+    private IEnumerator AutoCloseTimer()
     {
-        yield return new WaitForSeconds(duration);
+        yield return waitAutoClose;
         HideCard();
     }
 
-    public void RefreshCard(GameManager gameManager = null)
+    private void RestartAutoCloseTimer()
+    {
+        StopAutoCloseTimer();
+        autoCloseCoroutine = StartCoroutine(AutoCloseTimer());
+    }
+
+    private void StopAutoCloseTimer()
+    {
+        if (autoCloseCoroutine != null)
+        {
+            StopCoroutine(autoCloseCoroutine);
+            autoCloseCoroutine = null;
+        }
+    }
+
+    internal void RefreshCard(GameManager gameManager = null)
     {
         if (!gameObject.activeSelf || activeSymbolId < 0) return;
         if (gameManager != null) cachedGameManager = gameManager;
         SetupCardContent(activeSymbolId, cachedGameManager);
 
         // Reset auto close timer on refresh
-        if (autoCloseCoroutine != null)
-        {
-            StopCoroutine(autoCloseCoroutine);
-        }
-        autoCloseCoroutine = StartCoroutine(AutoCloseTimer(autoCloseDuration));
+        RestartAutoCloseTimer();
     }
 
     private void SetupCardContent(int symbolId, GameManager gameManager)
@@ -155,18 +158,18 @@ public class SymbolInfoCard : MonoBehaviour
             symbolInfo = gameManager.gameConfig.symbols.Find(s => s.id == symbolId);
         }
 
-        string symbolNameLower = symbolInfo != null ? (symbolInfo.name ?? "").ToLower() : "";
+        string symbolName = symbolInfo != null ? symbolInfo.name : null;
         string symbolDescription = symbolInfo != null ? symbolInfo.description : null;
         GameConfig config = gameManager != null ? gameManager.gameConfig : null;
 
         bool isWild = (symbolInfo != null && symbolInfo.isWild) ||
-                      (symbolNameLower.Contains("wild") && symbolId != 10);
+                      (ContainsIgnoreCase(symbolName, "wild") && symbolId != 10);
 
         bool isFreeSpinScatter = (config != null && config.freeGameScatterSymbolIds != null && config.freeGameScatterSymbolIds.Contains(symbolId)) ||
-                                 (symbolNameLower.Contains("scatter") && symbolId != 11);
+                                 (ContainsIgnoreCase(symbolName, "scatter") && symbolId != 11);
 
         bool isPickBonus = (config != null && config.pickBonusTriggerSymbolIds != null && config.pickBonusTriggerSymbolIds.Contains(symbolId)) ||
-                           symbolNameLower.Contains("bonus");
+                           ContainsIgnoreCase(symbolName, "bonus");
 
         bool hasMultipliers = symbolInfo != null && symbolInfo.multipliers != null && symbolInfo.multipliers.Count > 0;
         bool isSpecialWithDescriptionOnly = !hasMultipliers && !string.IsNullOrEmpty(symbolDescription);
@@ -221,17 +224,25 @@ public class SymbolInfoCard : MonoBehaviour
 
             if (symbolInfo != null && symbolInfo.multipliers != null && symbolInfo.multipliers.Count > 0)
             {
-                List<string> lines = new List<string>();
+                payoutTextBuilder.Clear();
                 int currentMatch = 5;
 
                 for (int m = 0; m < symbolInfo.multipliers.Count; m++)
                 {
+                    if (m > 0)
+                    {
+                        payoutTextBuilder.Append('\n');
+                    }
+
                     double payout = symbolInfo.multipliers[m] * betFactor;
-                    lines.Add($"<color=#FFC700>X{currentMatch}</color>   {payout.ToString("0.###")}");
+                    payoutTextBuilder.Append("<color=#FFC700>X")
+                        .Append(currentMatch)
+                        .Append("</color>   ")
+                        .Append(payout.ToString("0.###"));
                     currentMatch--;
                 }
 
-                infoText.text = string.Join("\n", lines);
+                infoText.text = payoutTextBuilder.ToString();
             }
             else
             {
@@ -240,13 +251,14 @@ public class SymbolInfoCard : MonoBehaviour
         }
     }
 
-    public void HideCard()
+    private static bool ContainsIgnoreCase(string source, string value)
     {
-        if (autoCloseCoroutine != null)
-        {
-            StopCoroutine(autoCloseCoroutine);
-            autoCloseCoroutine = null;
-        }
+        return !string.IsNullOrEmpty(source) && source.IndexOf(value, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    internal void HideCard()
+    {
+        StopAutoCloseTimer();
 
         activeCol = -1;
         activeRow = -1;
@@ -257,10 +269,6 @@ public class SymbolInfoCard : MonoBehaviour
 
     private void OnDisable()
     {
-        if (autoCloseCoroutine != null)
-        {
-            StopCoroutine(autoCloseCoroutine);
-            autoCloseCoroutine = null;
-        }
+        StopAutoCloseTimer();
     }
 }
