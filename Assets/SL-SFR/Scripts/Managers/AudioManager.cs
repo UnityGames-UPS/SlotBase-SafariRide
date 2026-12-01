@@ -12,7 +12,7 @@ public class AudioManager : MonoBehaviour
             return;
         }
         Instance = this;
-        DontDestroyOnLoad(gameObject);
+        // DontDestroyOnLoad(gameObject);
 
         _musicEnabled = PlayerPrefs.GetInt(PrefKeyMusic, 1) == 1;
         _sfxEnabled   = PlayerPrefs.GetInt(PrefKeysfx,   1) == 1;

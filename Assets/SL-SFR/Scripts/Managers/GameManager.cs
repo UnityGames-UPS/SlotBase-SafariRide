@@ -791,8 +791,19 @@ public class GameManager : MonoBehaviour
 
     internal void OnFreeGameEnvironmentReady()
     {
-        waitingForFreeSpinStart = false;
         currentState = GameState.Idle;
+    }
+
+    internal void StartFreeSpinsFromStartButton()
+    {
+        if (!waitingForFreeSpinStart) return;
+
+        waitingForFreeSpinStart = false;
+        RequestSpin();
+        if (currentState != GameState.Spinning)
+        {
+            waitingForFreeSpinStart = true;
+        }
     }
 
     internal void StartFirstFreeSpin()
@@ -835,6 +846,7 @@ public class GameManager : MonoBehaviour
     {
         isInFreeSpins = false;
         isExitingFreeSpins = false;
+        waitingForFreeSpinStart = false;
         freeSpinsRemaining = 0;
         freeSpinsUsed = 0;
         freeSpinsTotalAwarded = 0;

@@ -70,8 +70,6 @@ public class UIManager : MonoBehaviour
     [SerializeField] private Button uwpTakeButton;
     [Header("Universal Win Popup - Portrait")]
     [SerializeField] private Button uwpTakeButtonPortrait;
-    [Header("Universal Win Popup - Star Particle Burst")]
-    [SerializeField] private StarFountain starFountain;
 
     [Header("Spin Button")]
     [SerializeField] private Button spinButton;
@@ -79,6 +77,10 @@ public class UIManager : MonoBehaviour
     [Header("Spin Button - Portrait")]
     [SerializeField] private Button spinButtonPortrait;
     [SerializeField] private Button stopButtonPortrait;
+
+    [Header("Free Spin Start Button")]
+    [SerializeField] private Button freeSpinStartButton;
+    [SerializeField] private Button freeSpinStartButtonPortrait;
 
     [Header("Auto Play Stop Control")]
     [SerializeField] private Button autoSpinStopButton;
@@ -161,6 +163,7 @@ public class UIManager : MonoBehaviour
 
     [Header("Game Rules Dynamic Texts")]
     [SerializeField] private TMP_Text totalLineCountText;
+    [SerializeField] private TMP_Text totalLineCountTextPortrait;
     [SerializeField] private TMP_Text ruleSymbol0Text;
     [SerializeField] private TMP_Text ruleSymbol1Text;
     [SerializeField] private TMP_Text ruleSymbol2Text;
@@ -302,6 +305,7 @@ public class UIManager : MonoBehaviour
         if (autoPlayPanelRect) autoPlayPanelRect.anchoredPosition = new Vector2(autoPlayPanelRect.anchoredPosition.x, -600f);
         if (autoPlayPanelRectPortrait) autoPlayPanelRectPortrait.anchoredPosition = new Vector2(autoPlayPanelRectPortrait.anchoredPosition.x, -600f);
         SetButtonActive(autoSpinStopButton, autoSpinStopButtonPortrait, false);
+        SetButtonActive(freeSpinStartButton, freeSpinStartButtonPortrait, false);
 
         SetSpinStopButtonStates(isSpinningState: false, isInteractable: true);
         UpdateSpeedButtonsVisibility(gameManager.currentSpinSpeed);
@@ -311,7 +315,6 @@ public class UIManager : MonoBehaviour
         if (gameRulesPanel) gameRulesPanel.SetActive(false);
         if (guidePanel) guidePanel.SetActive(false);
         if (uwpWinTween != null) { uwpWinTween.Kill(); uwpWinTween = null; }
-        if (starFountain != null) starFountain.StopStarBurst();
         if (uwpPickBonusObject) uwpPickBonusObject.SetActive(false);
         if (universalWinPopup) universalWinPopup.SetActive(false);
 
@@ -422,6 +425,10 @@ public class UIManager : MonoBehaviour
         // Stop button
         if (stopButton) stopButton.onClick.AddListener(OnStopButtonPressed);
         if (stopButtonPortrait) stopButtonPortrait.onClick.AddListener(OnStopButtonPressed);
+
+        // Free spin start button
+        if (freeSpinStartButton) freeSpinStartButton.onClick.AddListener(OnFreeSpinStartButtonPressed);
+        if (freeSpinStartButtonPortrait) freeSpinStartButtonPortrait.onClick.AddListener(OnFreeSpinStartButtonPressed);
 
         // Auto spin stop button
         if (autoSpinStopButton)
@@ -568,6 +575,7 @@ public class UIManager : MonoBehaviour
     internal void OnSpinStarted()
     {
         AudioManager.Instance?.PlaySpinStart();
+        SetButtonActive(freeSpinStartButton, freeSpinStartButtonPortrait, false);
 
         if (gameManager.isInFreeSpins)
         {
@@ -659,6 +667,10 @@ public class UIManager : MonoBehaviour
         if (gameManager.isAutoPlaying)
         {
             SetSpinStopButtonStates(isSpinningState: true, isInteractable: true);
+        }
+        else if (gameManager.waitingForFreeSpinStart)
+        {
+            SetFreeSpinStartButtonState(isInteractable: false);
         }
         else if (gameManager.isInFreeSpins)
         {
@@ -756,6 +768,27 @@ public class UIManager : MonoBehaviour
                 SetButtonInteractable(spinButton, spinButtonPortrait, isInteractable);
             }
         }
+    }
+
+    private void OnFreeSpinStartButtonPressed()
+    {
+        if (gameManager == null || !gameManager.waitingForFreeSpinStart || gameManager.IsSpinning()) return;
+
+        SetButtonInteractable(freeSpinStartButton, freeSpinStartButtonPortrait, false);
+        gameManager.StartFreeSpinsFromStartButton();
+        if (gameManager.waitingForFreeSpinStart)
+        {
+            SetButtonInteractable(freeSpinStartButton, freeSpinStartButtonPortrait, true);
+        }
+    }
+
+    private void SetFreeSpinStartButtonState(bool isInteractable)
+    {
+        SetButtonActive(autoSpinStopButton, autoSpinStopButtonPortrait, false);
+        SetButtonActive(stopButton, stopButtonPortrait, false);
+        SetButtonActive(spinButton, spinButtonPortrait, false);
+        SetButtonActive(freeSpinStartButton, freeSpinStartButtonPortrait, true);
+        SetButtonInteractable(freeSpinStartButton, freeSpinStartButtonPortrait, isInteractable);
     }
 
     #endregion
@@ -1158,7 +1191,7 @@ public class UIManager : MonoBehaviour
         UpdateFreeSpinCount(0, spinsAwarded);
         UpdateWinDisplay(0);
 
-        SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
+        SetFreeSpinStartButtonState(isInteractable: false);
         SetBetControlsEnabled(false);
 
         if (transitionBackFilm != null)
@@ -1167,7 +1200,7 @@ public class UIManager : MonoBehaviour
             transitionBackFilm.gameObject.SetActive(false);
         }
 
-        SetSpinStopButtonStates(isSpinningState: false, isInteractable: true);
+        SetFreeSpinStartButtonState(isInteractable: true);
         gameManager.OnFreeGameEnvironmentReady();
     }
 
@@ -1232,7 +1265,7 @@ public class UIManager : MonoBehaviour
         }
         int clampedTotal = Mathf.Max(0, totalFreeSpinsAwarded);
 
-        SetFeatureBanner(true, $"FREE GAMES {clampedPlayed} OUT OF {clampedTotal}");
+        SetFeatureBanner(true, $"FREE GAME {clampedPlayed} OF {clampedTotal}");
     }
 
     #endregion
@@ -1428,10 +1461,7 @@ public class UIManager : MonoBehaviour
     {
         if (gameManager.gameConfig == null) return;
 
-        if (totalLineCountText != null)
-        {
-            totalLineCountText.text = gameManager.gameConfig.paylineCount.ToString();
-        }
+        SetTMPText(totalLineCountText, totalLineCountTextPortrait, gameManager.gameConfig.paylineCount.ToString());
 
         TMP_Text[] symbolTexts = {
             ruleSymbol0Text, ruleSymbol1Text, ruleSymbol2Text, ruleSymbol3Text,
@@ -1783,8 +1813,6 @@ public class UIManager : MonoBehaviour
             openSeq.Append(universalWinPopupRect.DOScale(1.2f, 0.5f).SetEase(Ease.OutCubic));
             openSeq.Append(universalWinPopupRect.DOScale(1f, 0.3f).SetEase(Ease.InOutSine));
         }
-
-        if (starFountain != null) starFountain.PlayStarBurst();
     }
 
     #endregion
@@ -1822,7 +1850,7 @@ public class UIManager : MonoBehaviour
                 if (uwpFreeSpinCountText)
                 {
                     uwpFreeSpinCountText.gameObject.SetActive(true);
-                    uwpFreeSpinCountText.text = freeSpinCount.ToString();
+                    uwpFreeSpinCountText.text = ToSpriteNumber(freeSpinCount.ToString());
                 }
                 if (uwpFreeSpinObject) uwpFreeSpinObject.SetActive(true);
                 break;
@@ -1867,9 +1895,17 @@ public class UIManager : MonoBehaviour
                 break;
         }
 
-        SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
+        bool isInitialFreeSpinTrigger = (type == WinPopupType.FreeSpinTrigger && gameManager != null && gameManager.waitingForFreeSpinStart);
+        if (isInitialFreeSpinTrigger)
+        {
+            SetFreeSpinStartButtonState(isInteractable: false);
+        }
+        else
+        {
+            SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
+        }
 
-        bool showTakeButton = (type != WinPopupType.BigWin);
+        bool showTakeButton = (type != WinPopupType.BigWin && !isInitialFreeSpinTrigger);
         SetButtonActive(uwpTakeButton, uwpTakeButtonPortrait, showTakeButton);
         SetButtonInteractable(uwpTakeButton, uwpTakeButtonPortrait, showTakeButton);
 
@@ -1881,8 +1917,6 @@ public class UIManager : MonoBehaviour
             openSeq.Append(universalWinPopupRect.DOScale(1.2f, 0.5f).SetEase(Ease.OutCubic));
             openSeq.Append(universalWinPopupRect.DOScale(1f, 0.3f).SetEase(Ease.InOutSine));
         }
-
-        if (starFountain != null) starFountain.PlayStarBurst();
 
         if (uwpWinAmountText != null && uwpWinAmountText.gameObject.activeSelf && winAmount > 0)
         {
@@ -1947,8 +1981,6 @@ public class UIManager : MonoBehaviour
             uwpWinTween.Kill();
             uwpWinTween = null;
         }
-
-        if (starFountain != null) starFountain.StopStarBurst();
 
         if (uwpAutoCloseCoroutine != null)
         {
