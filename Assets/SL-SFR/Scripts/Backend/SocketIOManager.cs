@@ -405,6 +405,18 @@ public class SocketIOManager : MonoBehaviour
 
       if (gameManager != null && gameManager.playerData != null)
       {
+        if (gameManager.isInFreeSpins)
+        {
+          gameManager.DeferFreeSpinsBalanceSync(syncData.balance);
+          return;
+        }
+
+        if (gameManager.isInPickBonus)
+        {
+          gameManager.DeferPickBonusBalanceSync(syncData.balance);
+          return;
+        }
+
         gameManager.playerData.balance = syncData.balance;
 
         if (uiManager != null)

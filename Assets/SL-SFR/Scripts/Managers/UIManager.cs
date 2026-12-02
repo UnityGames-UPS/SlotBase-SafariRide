@@ -437,11 +437,11 @@ internal class UIManager : MonoBehaviour
             });
         }
 
-        if (autoPlayCloseButton) autoPlayCloseButton.onClick.AddListener(CloseAutoPlayPanel);
-        if (autoPlayCloseButtonPortrait) autoPlayCloseButtonPortrait.onClick.AddListener(CloseAutoPlayPanel);
+        if (autoPlayCloseButton) autoPlayCloseButton.onClick.AddListener(() => CloseAutoPlayPanel());
+        if (autoPlayCloseButtonPortrait) autoPlayCloseButtonPortrait.onClick.AddListener(() => CloseAutoPlayPanel());
 
-        if (gameQuitButton) gameQuitButton.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); OnExitButtonPressed(); });
-        if (gameQuitButtonPortrait) gameQuitButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); OnExitButtonPressed(); });
+        if (gameQuitButton) gameQuitButton.onClick.AddListener(OnExitButtonPressed);
+        if (gameQuitButtonPortrait) gameQuitButtonPortrait.onClick.AddListener(OnExitButtonPressed);
 
         if (expandButton) expandButton.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); OnExpand(); });
         if (shrinkButton) shrinkButton.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); OnShrink(); });
@@ -476,19 +476,19 @@ internal class UIManager : MonoBehaviour
 
     private void SetupAutoPlayPanel()
     {
-        if (autoPlay10Button)       autoPlay10Button.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(10); });
-        if (autoPlay50Button)       autoPlay50Button.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(50); });
-        if (autoPlay100Button)      autoPlay100Button.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(100); });
-        if (autoPlay200Button)      autoPlay200Button.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(200); });
-        if (autoPlay500Button)      autoPlay500Button.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(500); });
-        if (autoPlayInfiniteButton) autoPlayInfiniteButton.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(-1); });
+        if (autoPlay10Button)       autoPlay10Button.onClick.AddListener(() => StartAutoplayWithRounds(10));
+        if (autoPlay50Button)       autoPlay50Button.onClick.AddListener(() => StartAutoplayWithRounds(50));
+        if (autoPlay100Button)      autoPlay100Button.onClick.AddListener(() => StartAutoplayWithRounds(100));
+        if (autoPlay200Button)      autoPlay200Button.onClick.AddListener(() => StartAutoplayWithRounds(200));
+        if (autoPlay500Button)      autoPlay500Button.onClick.AddListener(() => StartAutoplayWithRounds(500));
+        if (autoPlayInfiniteButton) autoPlayInfiniteButton.onClick.AddListener(() => StartAutoplayWithRounds(-1));
 
-        if (autoPlay10ButtonPortrait)       autoPlay10ButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(10); });
-        if (autoPlay50ButtonPortrait)       autoPlay50ButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(50); });
-        if (autoPlay100ButtonPortrait)      autoPlay100ButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(100); });
-        if (autoPlay200ButtonPortrait)      autoPlay200ButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(200); });
-        if (autoPlay500ButtonPortrait)      autoPlay500ButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(500); });
-        if (autoPlayInfiniteButtonPortrait) autoPlayInfiniteButtonPortrait.onClick.AddListener(() => { AudioManager.Instance?.PlayButton(); StartAutoplayWithRounds(-1); });
+        if (autoPlay10ButtonPortrait)       autoPlay10ButtonPortrait.onClick.AddListener(() => StartAutoplayWithRounds(10));
+        if (autoPlay50ButtonPortrait)       autoPlay50ButtonPortrait.onClick.AddListener(() => StartAutoplayWithRounds(50));
+        if (autoPlay100ButtonPortrait)      autoPlay100ButtonPortrait.onClick.AddListener(() => StartAutoplayWithRounds(100));
+        if (autoPlay200ButtonPortrait)      autoPlay200ButtonPortrait.onClick.AddListener(() => StartAutoplayWithRounds(200));
+        if (autoPlay500ButtonPortrait)      autoPlay500ButtonPortrait.onClick.AddListener(() => StartAutoplayWithRounds(500));
+        if (autoPlayInfiniteButtonPortrait) autoPlayInfiniteButtonPortrait.onClick.AddListener(() => StartAutoplayWithRounds(-1));
     }
 
     private void SetupSettingsPanel()
@@ -617,8 +617,7 @@ internal class UIManager : MonoBehaviour
         UpdateBalanceDisplay();
         if (result != null)
         {
-            double displayWin = (gameManager != null && gameManager.isInFreeSpins) ? result.serverTotalRoundWin : result.winAmount;
-            UpdateWinDisplay(displayWin);
+            UpdateWinDisplay(GetDisplayWinAmount(result));
         }
     }
 
@@ -626,8 +625,7 @@ internal class UIManager : MonoBehaviour
     {
         if (result != null)
         {
-            double displayWin = (gameManager != null && gameManager.isInFreeSpins) ? result.serverTotalRoundWin : result.winAmount;
-            UpdateWinDisplay(displayWin);
+            UpdateWinDisplay(GetDisplayWinAmount(result));
         }
         UpdateBalanceDisplay();
 
@@ -650,10 +648,14 @@ internal class UIManager : MonoBehaviour
 
     internal void TriggerBigWinPopup(SpinResult result, System.Action onComplete = null)
     {
-        // TODO: Re-enable Big Win popup when needed
-        // double winAmount = (result != null) ? result.winAmount : 0;
-        // ShowUniversalWinPopup(WinPopupType.BigWin, winAmount, 0, onComplete);
-        onComplete?.Invoke();
+        double winAmount = 0;
+        if (result != null)
+        {
+            winAmount = (result.pickBonusData != null && result.pickBonusData.triggered)
+                ? SumWinLines(result.winLines)
+                : result.winAmount;
+        }
+        ShowUniversalWinPopup(WinPopupType.BigWin, winAmount, 0, onComplete);
     }
 
     internal void DisableControlsDuringWinAnimation()
@@ -746,6 +748,8 @@ internal class UIManager : MonoBehaviour
 
     internal void SetSpinStopButtonStates(bool isSpinningState, bool isInteractable)
     {
+        SetButtonActive(freeSpinStartButton, freeSpinStartButtonPortrait, false);
+
         if (gameManager.isAutoPlaying)
         {
             SetButtonActive(spinButton, spinButtonPortrait, false);
@@ -824,7 +828,6 @@ internal class UIManager : MonoBehaviour
     {
         if (gameManager.currentState == GameState.Idle && !gameManager.isAutoPlaying && !gameManager.isInFreeSpins && !gameManager.isExitingFreeSpins)
         {
-            AudioManager.Instance?.PlayButton();
             OpenAutoPlayPanel();
         }
     }
@@ -848,9 +851,12 @@ internal class UIManager : MonoBehaviour
         }
     }
 
-    private void CloseAutoPlayPanel()
+    private void CloseAutoPlayPanel(bool playSound = true)
     {
-        AudioManager.Instance?.PlayPopupOpenClose();
+        if (playSound)
+        {
+            AudioManager.Instance?.PlayPopupOpenClose();
+        }
 
         if (autoPlayPanelRect)
         {
@@ -879,7 +885,7 @@ internal class UIManager : MonoBehaviour
 
     private void StartAutoplayWithRounds(int rounds)
     {
-        CloseAutoPlayPanel();
+        CloseAutoPlayPanel(playSound: false);
         gameManager.StartAutoPlay(rounds);
     }
 
@@ -949,7 +955,7 @@ internal class UIManager : MonoBehaviour
 
     private void OpenSoundPanel()
     {
-        AudioManager.Instance?.PlayButton();
+        AudioManager.Instance?.PlayPopupOpenClose();
         if (soundPanel == null) return;
         soundPanel.SetActive(true);
         if (soundPanelRect != null)
@@ -1084,6 +1090,7 @@ internal class UIManager : MonoBehaviour
 
     private void OpenGameRulesPanel()
     {
+        AudioManager.Instance?.PlayPopupOpenClose();
         if (isSettingsPanelOpen)
         {
             CloseSettingsPanelImmediate();
@@ -1109,6 +1116,7 @@ internal class UIManager : MonoBehaviour
 
     private void OpenGuidePanel()
     {
+        AudioManager.Instance?.PlayPopupOpenClose();
         if (isSettingsPanelOpen)
         {
             CloseSettingsPanelImmediate();
@@ -1220,10 +1228,11 @@ internal class UIManager : MonoBehaviour
             landscapeBackgroundImage.sprite = baseBackgroundSprite;
         }
 
-        // Reset win display for base game after free spins end
-        UpdateWinDisplay(0);
-
         gameManager?.CompleteFreeSpinsExit();
+
+        // Reset win display and credit balance for base game after free spins end
+        UpdateWinDisplay(0);
+        UpdateBalanceDisplay();
 
         SetSpinStopButtonStates(isSpinningState: false, isInteractable: true);
         SetButtonInteractable(settingsOpenButton, settingsOpenButtonPortrait, true);
@@ -1360,13 +1369,58 @@ internal class UIManager : MonoBehaviour
         SetTMPText(balanceText, balanceTextPortrait, "BALANCE : " + FormatAmount(gameManager.playerData.balance));
     }
 
+    private double GetDisplayWinAmount(SpinResult result)
+    {
+        if (result == null) return 0;
+
+        bool inFreeSpins = gameManager != null && gameManager.isInFreeSpins && !gameManager.isExitingFreeSpins;
+        if (result.pickBonusData != null && result.pickBonusData.triggered)
+        {
+            if (inFreeSpins)
+            {
+                return gameManager.freeSpinsAccumulatedWin;
+            }
+
+            return SumWinLines(result.winLines);
+        }
+
+        if (inFreeSpins)
+        {
+            return gameManager.freeSpinsAccumulatedWin;
+        }
+
+        if (result.pickBonusData != null && result.pickBonusData.isOver)
+        {
+            if (result.winAmount > 0) return result.winAmount;
+            if (result.grandTotalWin > 0) return result.grandTotalWin;
+            return result.pickBonusData.pickWinCash > 0 ? result.pickBonusData.pickWinCash : result.pickBonusData.totalBonusWin;
+        }
+
+        return result.winAmount;
+    }
+
+    internal static double SumWinLines(List<WinLine> winLines)
+    {
+        if (winLines == null || winLines.Count == 0) return 0;
+
+        double total = 0;
+        for (int i = 0; i < winLines.Count; i++)
+        {
+            if (winLines[i] != null)
+            {
+                total += winLines[i].winAmount;
+            }
+        }
+        return total;
+    }
+
     private void UpdateWinDisplay(double amount)
     {
         currentWinDisplayValue = amount;
         if (winAmountText) winAmountText.text = FormatAmount(amount);
         if (winAmountTextPortrait) winAmountTextPortrait.text = "WIN " + FormatAmount(amount);
 
-        bool showWinText = amount > 0 || (gameManager != null && gameManager.isInFreeSpins);
+        bool showWinText = amount > 0 || (gameManager != null && gameManager.isInFreeSpins && !gameManager.isExitingFreeSpins);
 
         if (showWinText)
         {
@@ -1620,14 +1674,11 @@ internal class UIManager : MonoBehaviour
     private IEnumerator PickBonusSequence(PickBonusResultData triggerData, System.Action onComplete)
     {
         SetBetControlsEnabled(false);
-        SetButtonActive(autoSpinStopButton, autoSpinStopButtonPortrait, false);
-        SetButtonActive(stopButton, stopButtonPortrait, false);
-        SetButtonActive(spinButton, spinButtonPortrait, true);
-        SetButtonInteractable(spinButton, spinButtonPortrait, false);
+        SetFreeSpinStartButtonState(isInteractable: false);
 
-        bool triggerTakePressed = false;
-        ShowPickBonusTriggerPopup(() => triggerTakePressed = true);
-        yield return new WaitUntil(() => triggerTakePressed);
+        bool triggerPopupClosed = false;
+        ShowPickBonusTriggerPopup(() => triggerPopupClosed = true);
+        yield return new WaitUntil(() => triggerPopupClosed);
 
         AudioManager.Instance?.StopFeatureTriggerLoop();
 
@@ -1684,13 +1735,37 @@ internal class UIManager : MonoBehaviour
         ShowUniversalWinPopup(WinPopupType.RegularWin, bonusWin, 0, () => finalTakePressed = true);
         yield return new WaitUntil(() => finalTakePressed);
 
-        if (gameManager != null && gameManager.lastResult != null && gameManager.lastResult.playerData != null)
+        if (gameManager != null && gameManager.isInFreeSpins)
         {
-            double prevBalance = gameManager.playerData != null ? gameManager.playerData.balance : 0;
-            gameManager.playerData = gameManager.lastResult.playerData;
-            double targetWin = gameManager.lastResult.grandTotalWin > 0 ? gameManager.lastResult.grandTotalWin : bonusWin;
+            gameManager.ApplyFreeSpinsPickBonusCompletion(gameManager.lastResult, bonusWin);
+            AnimateWinUpdate(gameManager.freeSpinsAccumulatedWin);
+        }
+        else
+        {
+            double targetWin = (gameManager != null && gameManager.lastResult != null && gameManager.lastResult.grandTotalWin > 0)
+                ? gameManager.lastResult.grandTotalWin
+                : bonusWin;
             AnimateWinUpdate(targetWin);
-            AnimateBalanceUpdate(gameManager.playerData.balance, prevBalance);
+
+            if (gameManager != null && gameManager.lastResult != null && gameManager.lastResult.playerData != null)
+            {
+                double prevBalance = gameManager.playerData != null ? gameManager.playerData.balance : 0;
+                gameManager.playerData = gameManager.lastResult.playerData;
+                if (gameManager.TryConsumePickBonusPendingBalance(out double syncedBalance))
+                {
+                    gameManager.playerData.balance = syncedBalance;
+                }
+                AnimateBalanceUpdate(gameManager.playerData.balance, prevBalance);
+            }
+            else if (gameManager != null && gameManager.TryConsumePickBonusPendingBalance(out double syncedBalance))
+            {
+                double prevBalance = gameManager.playerData != null ? gameManager.playerData.balance : 0;
+                if (gameManager.playerData != null)
+                {
+                    gameManager.playerData.balance = syncedBalance;
+                }
+                AnimateBalanceUpdate(syncedBalance, prevBalance);
+            }
         }
 
         yield return FadeTransitionBackFilmIn();
@@ -1740,7 +1815,7 @@ internal class UIManager : MonoBehaviour
             return;
         }
 
-        AudioManager.Instance?.PlayWinObjectBg();
+        AudioManager.Instance?.PlayPickBonusTriggerPopup();
         isSpecialWinActive = true;
         universalWinPopupCallback = onTakePressed;
 
@@ -1765,18 +1840,21 @@ internal class UIManager : MonoBehaviour
         if (uwpFreeSpinObject) uwpFreeSpinObject.SetActive(false);
         if (uwpPickBonusObject) uwpPickBonusObject.SetActive(true);
 
-        SetSpinStopButtonStates(isSpinningState: false, isInteractable: false);
-        SetButtonActive(uwpTakeButton, uwpTakeButtonPortrait, true);
-        SetButtonInteractable(uwpTakeButton, uwpTakeButtonPortrait, true);
+        SetFreeSpinStartButtonState(isInteractable: false);
+        SetButtonActive(uwpTakeButton, uwpTakeButtonPortrait, false);
+        SetButtonInteractable(uwpTakeButton, uwpTakeButtonPortrait, false);
 
         universalWinPopup.SetActive(true);
         if (universalWinPopupRect)
         {
+            universalWinPopupRect.DOKill();
             universalWinPopupRect.localScale = Vector3.zero;
             Sequence openSeq = DOTween.Sequence();
             openSeq.Append(universalWinPopupRect.DOScale(1.2f, 0.5f).SetEase(Ease.OutCubic));
             openSeq.Append(universalWinPopupRect.DOScale(1f, 0.3f).SetEase(Ease.InOutSine));
         }
+
+        uwpAutoCloseCoroutine = StartCoroutine(AutoCloseUniversalWinPopup());
     }
 
     #endregion
@@ -1787,7 +1865,14 @@ internal class UIManager : MonoBehaviour
     {
         if (universalWinPopup == null) return;
 
-        AudioManager.Instance?.PlayWinObjectBg();
+        if (type == WinPopupType.BigWin)
+        {
+            AudioManager.Instance?.PlayBigWin();
+        }
+        else
+        {
+            AudioManager.Instance?.PlayWinObjectBg();
+        }
         isSpecialWinActive = true;
         universalWinPopupCallback = onTakePressed;
 
@@ -1836,15 +1921,7 @@ internal class UIManager : MonoBehaviour
                 {
                     uwpWinAmountText.gameObject.SetActive(true);
                     uwpWinAmountText.text = ToSpriteNumber(FormatAmount(winAmount));
-                    RectTransform bigWinAmountRect = uwpWinAmountText.rectTransform;
-                    if (bigWinAmountRect != null)
-                    {
-                        Vector2 pos = bigWinAmountRect.anchoredPosition;
-                        pos.y = 0f;
-                        bigWinAmountRect.anchoredPosition = pos;
-                    }
                 }
-                if (uwpCreditsLabel) uwpCreditsLabel.SetActive(true);
                 break;
 
             case WinPopupType.FreeSpinComplete:
@@ -1876,6 +1953,7 @@ internal class UIManager : MonoBehaviour
         universalWinPopup.SetActive(true);
         if (universalWinPopupRect)
         {
+            universalWinPopupRect.DOKill();
             universalWinPopupRect.localScale = Vector3.zero;
             Sequence openSeq = DOTween.Sequence();
             openSeq.Append(universalWinPopupRect.DOScale(1.2f, 0.5f).SetEase(Ease.OutCubic));
@@ -1907,8 +1985,17 @@ internal class UIManager : MonoBehaviour
             });
         }
 
-        if (uwpAutoCloseCoroutine != null) StopCoroutine(uwpAutoCloseCoroutine);
-        uwpAutoCloseCoroutine = StartCoroutine(AutoCloseUniversalWinPopup());
+        if (uwpAutoCloseCoroutine != null)
+        {
+            StopCoroutine(uwpAutoCloseCoroutine);
+            uwpAutoCloseCoroutine = null;
+        }
+
+        // Pick bonus win (RegularWin) and Free Games completion (FreeSpinComplete) require explicit Take
+        if (type != WinPopupType.RegularWin && type != WinPopupType.FreeSpinComplete)
+        {
+            uwpAutoCloseCoroutine = StartCoroutine(AutoCloseUniversalWinPopup());
+        }
     }
 
     private int GetDecimalPlaces(double amount)
@@ -1959,6 +2046,7 @@ internal class UIManager : MonoBehaviour
 
         if (universalWinPopupRect)
         {
+            universalWinPopupRect.DOKill();
             Sequence closeSeq = DOTween.Sequence();
             closeSeq.Append(universalWinPopupRect.DOScale(1.1f, 0.1f));
             closeSeq.Append(universalWinPopupRect.DOScale(0f, 0.2f).SetEase(Ease.InBack));

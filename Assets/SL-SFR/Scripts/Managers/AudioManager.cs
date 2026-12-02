@@ -52,6 +52,11 @@ internal class AudioManager : MonoBehaviour
     [SerializeField] private AudioClip clipAnticipation;
     [SerializeField] private AudioClip clipFlowerOpen;
     [SerializeField] private AudioClip clipMysteryCoin;
+    [SerializeField] private AudioClip clipFlowerTap;
+    [SerializeField] private AudioClip clipPickBonusTriggerPopup;
+    [SerializeField] private AudioClip clipPickBonusAnimalReveal;
+    [SerializeField] private AudioClip clipPickBonusAllReveal;
+    [SerializeField] private AudioClip clipBigWin;
 
     private bool _musicEnabled = true;
     private bool _sfxEnabled   = true;
@@ -180,29 +185,34 @@ internal class AudioManager : MonoBehaviour
         PlayUISound(clipMaxBetReached);
     }
 
-    // 4. Feature Trigger Loop (Free Spins / Pick Bonus)
+    // 4. Feature Trigger (Free Spins / Pick Bonus)
     internal void PlayFeatureTriggerLoop()
     {
         if (!_sfxEnabled || clipFeatureTriggerLoop == null) return;
-        PlayLoop(uiSource, clipFeatureTriggerLoop);
+        PlayUISound(clipFeatureTriggerLoop);
     }
 
     internal void StopFeatureTriggerLoop()
     {
         StopSourceIfClip(uiSource, clipFeatureTriggerLoop);
+        StopSourceIfClip(reserveSource, clipFeatureTriggerLoop);
     }
 
-    // 5. Win Object BG (Play at Open)
+    // 5. Win Object Popup SFX (One-Shot)
     internal void PlayWinObjectBg()
     {
         if (!_sfxEnabled || clipWinObjectBg == null) return;
-        PlayLoop(uiSource, clipWinObjectBg);
+        PlayUISound(clipWinObjectBg);
     }
 
     internal void StopWinObjectBg()
     {
         StopSourceIfClip(uiSource, clipWinObjectBg);
         StopSourceIfClip(reserveSource, clipWinObjectBg);
+        StopSourceIfClip(uiSource, clipPickBonusTriggerPopup);
+        StopSourceIfClip(reserveSource, clipPickBonusTriggerPopup);
+        StopSourceIfClip(uiSource, clipBigWin);
+        StopSourceIfClip(reserveSource, clipBigWin);
     }
 
     // 6. Spin / Stop / Take / AutoplayStop Btn Sound
@@ -272,6 +282,46 @@ internal class AudioManager : MonoBehaviour
     {
         if (!_sfxEnabled || clipMysteryCoin == null) return;
         PlayUISound(clipMysteryCoin);
+    }
+
+    // 18. Pick Bonus Flower Tap Sound
+    internal void PlayFlowerTap()
+    {
+        if (!_sfxEnabled || clipFlowerTap == null) return;
+        PlayUISound(clipFlowerTap);
+    }
+
+    // 19. Pick Bonus Trigger Popup Sound (One-Shot)
+    internal void PlayPickBonusTriggerPopup()
+    {
+        if (!_sfxEnabled) return;
+        AudioClip clip = clipPickBonusTriggerPopup != null ? clipPickBonusTriggerPopup : clipWinObjectBg;
+        PlayUISound(clip);
+    }
+
+    // 20. Pick Bonus Animal Reveal Sound (Phase 2)
+    internal void PlayPickBonusAnimalReveal()
+    {
+        if (!_sfxEnabled || clipPickBonusAnimalReveal == null) return;
+        PlayUISound(clipPickBonusAnimalReveal);
+    }
+
+    // 21. Pick Bonus All Remaining Reveal Sound (Phase 2 End)
+    internal void PlayPickBonusAllReveal()
+    {
+        if (!_sfxEnabled || clipPickBonusAllReveal == null) return;
+        PlayUISound(clipPickBonusAllReveal);
+    }
+
+    // 22. Big Win Popup SFX (One-Shot)
+    internal void PlayBigWin()
+    {
+        if (!_sfxEnabled) return;
+        if (uiSource != null && uiSource.isPlaying) StopSource(uiSource);
+        if (reserveSource != null && reserveSource.isPlaying) StopSource(reserveSource);
+
+        AudioClip clip = clipBigWin != null ? clipBigWin : clipWinObjectBg;
+        PlayUISound(clip);
     }
 
     private bool isForceMuted = false;

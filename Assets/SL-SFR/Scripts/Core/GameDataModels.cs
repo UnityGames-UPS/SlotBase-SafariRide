@@ -409,6 +409,7 @@ public class SpinResult
     public double grandTotalWin;
     public List<WinLine> winLines;
     public PlayerData playerData;
+    public bool hasServerBalance;
     public FreeSpinData freeSpinData;
 
     // Server-authoritative free spin state
@@ -610,6 +611,7 @@ public static class InitDataConverter
 
         double newBalance = serverResponse.player?.balance ??
             (currentBalance - totalBetAmount + winAmount);
+        bool hasServerBalance = serverResponse.player != null && serverResponse.player.balance.HasValue;
 
         // Wild Coin Mystery: only check the dedicated wildCoinMystery trigger field from payload
         var mysteryResult = serverResponse.payload?.wildCoinMystery;
@@ -711,6 +713,7 @@ public static class InitDataConverter
                 balance = newBalance,
                 currentBetIndex = 0
             },
+            hasServerBalance = hasServerBalance,
 
             freeSpinData = (serverFreeGames != null && serverFreeGames.triggered)
                 ? new FreeSpinData
