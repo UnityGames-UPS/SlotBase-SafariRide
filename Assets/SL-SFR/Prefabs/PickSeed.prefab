@@ -227,26 +227,14 @@ MonoBehaviour:
   - {fileID: 21300000, guid: a8085a4cfbcf8e3479df45b85bd31721, type: 3}
   - {fileID: 21300000, guid: 9249d1cef7f70f84b81b031629271e9e, type: 3}
   - {fileID: 21300000, guid: e5a118c989001dd45af9d847eb92a0c6, type: 3}
-  - {fileID: 21300000, guid: fc3662f9228016f4aafcc5b38efa7fb3, type: 3}
-  - {fileID: 21300000, guid: 7f53e0142fcbe7e46b18c965ed4219c9, type: 3}
-  - {fileID: 21300000, guid: d06946a0a51450648b44096a4d76d21d, type: 3}
   rendererDelegate: {fileID: 6809972546312727028}
   useSharedMaterial: 1
   doLoopAnimation: 0
-  useDynamicFramerate: 0
-  dynamicLoopDuration: 1
-  targetFPS: 24
   StartOnAwake: 0
-  StartonEnable: 0
+  StartOnEnable: 0
   currentAnimationState: 0
-  AnimationSpeed: 8
+  AnimationSpeed: 20
   delayBetweenLoop: 0
-  animationMode: 0
-  phase2StartIndex: 0
-  phase1LoopCount: 1
-  phase2LoopCount: -1
-  useCustomSpeed: 0
-  phase2AnimationSpeed: 5
 --- !u!1 &6732620256844776316
 GameObject:
   m_ObjectHideFlags: 0

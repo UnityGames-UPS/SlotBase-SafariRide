@@ -28,6 +28,9 @@ internal class PickBonusController : MonoBehaviour
     [SerializeField] private TMP_Text picksPlayedText;
     [SerializeField] private float gridOpenAnimDelay = 0.25f;
     [SerializeField] private float postAllRevealsDelay = 1.2f;
+    [SerializeField] private float animalRevealSoundLeadTime = 0.3f;
+
+    private const float ImageAnimationIdealFrameRate = 0.0416666679f;
 
     [Header("Animal On Flower Sprites")]
     [SerializeField] private Sprite bunnySprite;
@@ -73,6 +76,10 @@ internal class PickBonusController : MonoBehaviour
     private readonly List<int> phase1OtherPicks = new List<int>(4);
     private readonly HashSet<int> openedGridCells = new HashSet<int>();
     private readonly List<Color> initialDarkOverlayColors = new List<Color>();
+    private readonly List<int> remainingCellIndices = new List<int>();
+    private readonly List<ImageAnimation> pendingRemainingAnims = new List<ImageAnimation>();
+    private readonly Dictionary<ImageAnimation, Action<int>> activeAnimHandlers = new Dictionary<ImageAnimation, Action<int>>();
+    private readonly List<Sprite> animalSpritePool = new List<Sprite>(5);
     private WaitForSeconds waitPhase1OpenAnim;
     private WaitForSeconds waitPhase1PostReveal;
     private WaitForSeconds waitGridOpenAnim;
@@ -80,6 +87,7 @@ internal class PickBonusController : MonoBehaviour
     private int currentRevealStep;
     private bool isPhase2Active;
     private bool isRevealingStep;
+    private bool pendingAnimalRevealSound;
     private Action onPhase2CompleteCallback;
 
     private void Awake()
@@ -88,6 +96,22 @@ internal class PickBonusController : MonoBehaviour
         BindButtons();
         CacheDarkOverlayColors();
         CacheComboPanelScales();
+        CacheAnimalSpritePool();
+    }
+
+    private void OnValidate()
+    {
+        CacheWaitTimers();
+    }
+
+    private void CacheAnimalSpritePool()
+    {
+        animalSpritePool.Clear();
+        if (bunnySprite != null) animalSpritePool.Add(bunnySprite);
+        if (foxSprite != null) animalSpritePool.Add(foxSprite);
+        if (bullSprite != null) animalSpritePool.Add(bullSprite);
+        if (horseSprite != null) animalSpritePool.Add(horseSprite);
+        if (lionSprite != null) animalSpritePool.Add(lionSprite);
     }
 
     private void CacheWaitTimers()
@@ -100,6 +124,10 @@ internal class PickBonusController : MonoBehaviour
 
     private void OnDisable()
     {
+        StopAllCoroutines();
+        CancelInvoke(nameof(PlayPendingAnimalRevealSound));
+        pendingAnimalRevealSound = false;
+        CleanupPendingAnimHandlers();
         StopComboPanelAnimations();
     }
 
@@ -151,6 +179,10 @@ internal class PickBonusController : MonoBehaviour
 
     internal void StartPhase1(int awardedPicks, Action onTreeFlowerPicked, Action onPhase1Complete)
     {
+        StopAllCoroutines();
+        CleanupPendingAnimHandlers();
+        CacheWaitTimers();
+
         phase1AwardedPicks = awardedPicks;
         onPhase1PickedCallback = onTreeFlowerPicked;
         onPhase1CompleteCallback = onPhase1Complete;
@@ -158,8 +190,21 @@ internal class PickBonusController : MonoBehaviour
         isPhase2Active = false;
 
         if (phase2Screen != null) phase2Screen.SetActive(false);
-        if (phase1Screen != null) phase1Screen.SetActive(true);
         if (phase1PicksPopupText != null) phase1PicksPopupText.gameObject.SetActive(false);
+
+        for (int i = 0; i < treeFlowerAnimations.Count; i++)
+        {
+            if (treeFlowerAnimations[i] != null)
+            {
+                treeFlowerAnimations[i].StopAnimation();
+                if (treeFlowerAnimations[i].rendererDelegate != null
+                    && treeFlowerAnimations[i].textureArray != null
+                    && treeFlowerAnimations[i].textureArray.Count > 0)
+                {
+                    treeFlowerAnimations[i].RevertToInitialState();
+                }
+            }
+        }
 
         for (int i = 0; i < treeFlowerButtons.Count; i++)
         {
@@ -178,6 +223,7 @@ internal class PickBonusController : MonoBehaviour
             }
         }
 
+        if (phase1Screen != null) phase1Screen.SetActive(true);
         gameObject.SetActive(true);
     }
 
@@ -185,6 +231,7 @@ internal class PickBonusController : MonoBehaviour
     {
         if (phase1Picked) return;
         phase1Picked = true;
+        AudioManager.Instance?.PlayFlowerTap();
 
         foreach (var btn in treeFlowerButtons)
         {
@@ -197,12 +244,17 @@ internal class PickBonusController : MonoBehaviour
 
     private IEnumerator Phase1RevealRoutine(int pickedIndex)
     {
-        if (pickedIndex >= 0 && pickedIndex < treeFlowerAnimations.Count && treeFlowerAnimations[pickedIndex] != null)
+        ImageAnimation pickedAnim = (pickedIndex >= 0 && pickedIndex < treeFlowerAnimations.Count)
+            ? treeFlowerAnimations[pickedIndex]
+            : null;
+        if (pickedAnim != null)
         {
-            treeFlowerAnimations[pickedIndex].StartAnimation();
+            yield return PlayFlowerOpenAnimation(pickedAnim);
         }
-
-        yield return waitPhase1OpenAnim;
+        else if (phase1OpenAnimDelay > 0f)
+        {
+            yield return waitPhase1OpenAnim;
+        }
 
         if (pickedIndex >= 0 && pickedIndex < treeFlowerPicksTexts.Count && treeFlowerPicksTexts[pickedIndex] != null)
         {
@@ -216,25 +268,35 @@ internal class PickBonusController : MonoBehaviour
             phase1PicksPopupText.gameObject.SetActive(true);
         }
 
+        if (pickedAnim != null && phase1OpenAnimDelay > 0f)
+        {
+            yield return waitPhase1OpenAnim;
+        }
+
+        remainingCellIndices.Clear();
+        for (int i = 0; i < treeFlowerButtons.Count; i++)
+        {
+            if (i != pickedIndex)
+            {
+                remainingCellIndices.Add(i);
+            }
+        }
+
+        yield return PlayFlowerOpenAnimationsRoutine(remainingCellIndices, treeFlowerAnimations);
+
         PopulateOtherPhase1PickOptions(phase1AwardedPicks);
         int otherCount = phase1OtherPicks.Count;
         int otherIndex = 0;
 
-        for (int i = 0; i < treeFlowerButtons.Count; i++)
+        for (int i = 0; i < remainingCellIndices.Count; i++)
         {
-            if (i == pickedIndex) continue;
-
-            if (i < treeFlowerAnimations.Count && treeFlowerAnimations[i] != null)
-            {
-                treeFlowerAnimations[i].StartAnimation();
-            }
-
-            if (i < treeFlowerPicksTexts.Count && treeFlowerPicksTexts[i] != null && otherCount > 0)
+            int index = remainingCellIndices[i];
+            if (index < treeFlowerPicksTexts.Count && treeFlowerPicksTexts[index] != null && otherCount > 0)
             {
                 int cosmeticValue = phase1OtherPicks[otherIndex % otherCount];
                 otherIndex++;
-                treeFlowerPicksTexts[i].text = cosmeticValue.ToString();
-                treeFlowerPicksTexts[i].gameObject.SetActive(true);
+                treeFlowerPicksTexts[index].text = cosmeticValue.ToString();
+                treeFlowerPicksTexts[index].gameObject.SetActive(true);
             }
         }
 
@@ -277,6 +339,10 @@ internal class PickBonusController : MonoBehaviour
 
     internal void StartPhase2(PickBonusResultData completionData, Action onPhase2Complete)
     {
+        StopAllCoroutines();
+        CancelInvoke(nameof(PlayPendingAnimalRevealSound));
+        pendingAnimalRevealSound = false;
+        CleanupPendingAnimHandlers();
         onPhase2CompleteCallback = onPhase2Complete;
         currentRevealStep = 0;
         isRevealingStep = false;
@@ -332,6 +398,7 @@ internal class PickBonusController : MonoBehaviour
         if (clickedIndex < 0 || clickedIndex >= gridFlowerButtons.Count) return;
         if (openedGridCells.Contains(clickedIndex)) return;
 
+        AudioManager.Instance?.PlayFlowerTap();
         StartCoroutine(RevealNextGridEntryRoutine(clickedIndex));
     }
 
@@ -354,11 +421,43 @@ internal class PickBonusController : MonoBehaviour
             gridCellDarkOverlays[cellIndex].color = openedDarkOverlayColor;
         }
 
-        if (cellIndex >= 0 && cellIndex < gridFlowerOpenAnimations.Count && gridFlowerOpenAnimations[cellIndex] != null)
+        ImageAnimation cellAnim = (cellIndex >= 0 && cellIndex < gridFlowerOpenAnimations.Count)
+            ? gridFlowerOpenAnimations[cellIndex]
+            : null;
+        bool revealSoundPlayed = false;
+        CancelInvoke(nameof(PlayPendingAnimalRevealSound));
+        pendingAnimalRevealSound = false;
+
+        float animDuration = GetFlowerAnimationDuration(cellAnim);
+        if (animalRevealSoundLeadTime > 0f && animDuration > 0f)
         {
-            gridFlowerOpenAnimations[cellIndex].StartAnimation();
+            float soundDelay = Mathf.Max(0f, animDuration - animalRevealSoundLeadTime);
+            if (soundDelay <= 0f)
+            {
+                AudioManager.Instance?.PlayPickBonusAnimalReveal();
+                revealSoundPlayed = true;
+            }
+            else
+            {
+                pendingAnimalRevealSound = true;
+                Invoke(nameof(PlayPendingAnimalRevealSound), soundDelay);
+            }
+        }
+
+        if (cellAnim != null)
+        {
+            yield return PlayFlowerOpenAnimation(cellAnim);
+        }
+        else
+        {
             yield return waitGridOpenAnim;
-            gridFlowerOpenAnimations[cellIndex].StopAnimation();
+        }
+
+        CancelInvoke(nameof(PlayPendingAnimalRevealSound));
+        if (!revealSoundPlayed && (animalRevealSoundLeadTime <= 0f || pendingAnimalRevealSound))
+        {
+            pendingAnimalRevealSound = false;
+            AudioManager.Instance?.PlayPickBonusAnimalReveal();
         }
 
         Image cellImage = GetCellImage(cellIndex);
@@ -388,9 +487,181 @@ internal class PickBonusController : MonoBehaviour
             }
 
             AnimateValidComboPanels();
+            yield return RevealRemainingGridCellsRoutine();
             yield return waitPostAllReveals;
             onPhase2CompleteCallback?.Invoke();
         }
+    }
+
+    private float GetFlowerAnimationDuration(ImageAnimation anim)
+    {
+        if (anim == null || anim.textureArray == null || anim.textureArray.Count == 0 || anim.AnimationSpeed <= 0f)
+        {
+            return gridOpenAnimDelay;
+        }
+
+        float frameDelay = ImageAnimationIdealFrameRate * anim.textureArray.Count / anim.AnimationSpeed;
+        return frameDelay * anim.textureArray.Count;
+    }
+
+    private void PlayPendingAnimalRevealSound()
+    {
+        if (!pendingAnimalRevealSound) return;
+        pendingAnimalRevealSound = false;
+        AudioManager.Instance?.PlayPickBonusAnimalReveal();
+    }
+
+    private IEnumerator PlayFlowerOpenAnimation(ImageAnimation anim)
+    {
+        bool loopCompleted = false;
+        RegisterAnimationCompletion(anim, _ => loopCompleted = true);
+        anim.StartAnimation();
+
+        if (anim.currentAnimationState == ImageAnimation.ImageState.PLAYING)
+        {
+            yield return new WaitUntil(() => loopCompleted || anim.currentAnimationState == ImageAnimation.ImageState.NONE);
+        }
+
+        UnregisterAnimationCompletion(anim);
+
+        if (anim.currentAnimationState != ImageAnimation.ImageState.NONE)
+        {
+            anim.StopAnimation();
+        }
+    }
+
+    private IEnumerator RevealRemainingGridCellsRoutine()
+    {
+        remainingCellIndices.Clear();
+
+        for (int i = 0; i < gridFlowerButtons.Count; i++)
+        {
+            if (!openedGridCells.Contains(i))
+            {
+                remainingCellIndices.Add(i);
+            }
+        }
+
+        if (remainingCellIndices.Count == 0)
+        {
+            yield break;
+        }
+
+        AudioManager.Instance?.PlayPickBonusAllReveal();
+        yield return PlayFlowerOpenAnimationsRoutine(remainingCellIndices, gridFlowerOpenAnimations);
+
+        for (int i = 0; i < remainingCellIndices.Count; i++)
+        {
+            int cellIndex = remainingCellIndices[i];
+            Image cellImage = GetCellImage(cellIndex);
+            Sprite randomAnimalSprite = GetRandomAnimalSprite();
+            if (cellImage != null && randomAnimalSprite != null)
+            {
+                cellImage.sprite = randomAnimalSprite;
+            }
+        }
+    }
+
+    private IEnumerator PlayFlowerOpenAnimationsRoutine(List<int> cellIndices, List<ImageAnimation> animations)
+    {
+        pendingRemainingAnims.Clear();
+        if (cellIndices == null || animations == null || cellIndices.Count == 0)
+        {
+            yield break;
+        }
+
+        for (int i = 0; i < cellIndices.Count; i++)
+        {
+            int cellIndex = cellIndices[i];
+            ImageAnimation anim = (cellIndex >= 0 && cellIndex < animations.Count) ? animations[cellIndex] : null;
+            if (anim == null) continue;
+
+            pendingRemainingAnims.Add(anim);
+            RegisterAnimationCompletion(anim, _ =>
+            {
+                UnregisterAnimationCompletion(anim);
+                pendingRemainingAnims.Remove(anim);
+            });
+            anim.StartAnimation();
+
+            if (anim.currentAnimationState != ImageAnimation.ImageState.PLAYING)
+            {
+                UnregisterAnimationCompletion(anim);
+                pendingRemainingAnims.Remove(anim);
+            }
+        }
+
+        if (pendingRemainingAnims.Count > 0)
+        {
+            yield return new WaitUntil(AreAllRemainingAnimationsFinished);
+        }
+
+        for (int i = 0; i < cellIndices.Count; i++)
+        {
+            int cellIndex = cellIndices[i];
+            ImageAnimation anim = (cellIndex >= 0 && cellIndex < animations.Count) ? animations[cellIndex] : null;
+            if (anim == null) continue;
+
+            UnregisterAnimationCompletion(anim);
+            if (anim.currentAnimationState != ImageAnimation.ImageState.NONE)
+            {
+                anim.StopAnimation();
+            }
+        }
+    }
+
+    private bool AreAllRemainingAnimationsFinished()
+    {
+        for (int i = 0; i < pendingRemainingAnims.Count; i++)
+        {
+            ImageAnimation anim = pendingRemainingAnims[i];
+            if (anim != null && anim.currentAnimationState == ImageAnimation.ImageState.PLAYING)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void RegisterAnimationCompletion(ImageAnimation anim, Action<int> handler)
+    {
+        if (anim == null || handler == null) return;
+
+        UnregisterAnimationCompletion(anim);
+        activeAnimHandlers[anim] = handler;
+        anim.onLoopComplete += handler;
+    }
+
+    private void UnregisterAnimationCompletion(ImageAnimation anim)
+    {
+        if (anim == null) return;
+
+        if (activeAnimHandlers.TryGetValue(anim, out Action<int> handler))
+        {
+            anim.onLoopComplete -= handler;
+            activeAnimHandlers.Remove(anim);
+        }
+    }
+
+    private void CleanupPendingAnimHandlers()
+    {
+        foreach (var kvp in activeAnimHandlers)
+        {
+            if (kvp.Key != null)
+            {
+                kvp.Key.onLoopComplete -= kvp.Value;
+            }
+        }
+
+        activeAnimHandlers.Clear();
+        pendingRemainingAnims.Clear();
+    }
+
+    private Sprite GetRandomAnimalSprite()
+    {
+        if (animalSpritePool.Count == 0) return null;
+        return animalSpritePool[UnityEngine.Random.Range(0, animalSpritePool.Count)];
     }
 
     private Image GetCellImage(int cellIndex)

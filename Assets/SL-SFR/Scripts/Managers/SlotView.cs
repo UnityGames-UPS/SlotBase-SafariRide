@@ -1033,7 +1033,6 @@ internal class SlotView : MonoBehaviour
         if (currentDisplayMatrix == null) return;
 
         KillWinTweens();
-        AudioManager.Instance?.PlayWinLinePhase1Start();
 
         CollectPickBonusTriggerPositions(reusableTargetPositions);
         if (reusableTargetPositions.Count > 0)
@@ -1075,7 +1074,7 @@ internal class SlotView : MonoBehaviour
 
     internal void ShowWinLineAnimation(List<WinLine> winLines, System.Action onComplete)
     {
-        if ((winLines == null || winLines.Count == 0) && (gameManager?.lastResult == null || gameManager.lastResult.winAmount <= 0))
+        if (winLines == null || winLines.Count == 0)
         {
             onComplete?.Invoke();
             return;
@@ -1170,40 +1169,6 @@ internal class SlotView : MonoBehaviour
             totalWinAmount = gameManager.lastResult.winAmount;
         }
 
-        // Fallback: if no payline positions were resolved but totalWinAmount > 0, find matching line symbols
-        if (reusableAllWinPositions.Count == 0 && totalWinAmount > 0 && currentDisplayMatrix != null)
-        {
-            int rowCount = (gameManager != null && gameManager.gameConfig != null) ? gameManager.gameConfig.rowCount : 3;
-            for (int r = 0; r < rowCount; r++)
-            {
-                if (currentDisplayMatrix.Count > 0 && r < currentDisplayMatrix[0].Count)
-                {
-                    int firstSym = currentDisplayMatrix[0][r];
-                    int matchLen = 1;
-                    for (int c = 1; c < 5 && c < currentDisplayMatrix.Count; c++)
-                    {
-                        if (r < currentDisplayMatrix[c].Count && (currentDisplayMatrix[c][r] == firstSym || currentDisplayMatrix[c][r] == 1 || currentDisplayMatrix[c][r] == 12 || currentDisplayMatrix[c][r] == 14))
-                        {
-                            matchLen++;
-                        }
-                        else break;
-                    }
-                    if (matchLen >= 3)
-                    {
-                        var fallbackLine = AcquirePaylineSet();
-                        for (int c = 0; c < matchLen; c++) fallbackLine.Add(r * 5 + c);
-                        reusableAllWinPositions.UnionWith(fallbackLine);
-                    }
-                }
-            }
-            if (reusableAllWinPositions.Count == 0)
-            {
-                var defaultLine = AcquirePaylineSet();
-                for (int c = 0; c < 3; c++) defaultLine.Add(1 * 5 + c);
-                reusableAllWinPositions.UnionWith(defaultLine);
-            }
-        }
-
         Debug.Log($"[PlayWinPresentation] Phase 1: Highlighting {reusableAllWinPositions.Count} winning icons across {activePaylineSetCount} paylines");
 
         // Phase 1: Star boom, Total Win text, and all winning symbols highlighted simultaneously
@@ -1216,7 +1181,10 @@ internal class SlotView : MonoBehaviour
 
         ShowPhase1TotalWin(totalWinAmount);
         AudioManager.Instance?.PlayWinLinePhase1Start();
-        HighlightWinningPositions(reusableAllWinPositions);
+        if (reusableAllWinPositions.Count > 0)
+        {
+            HighlightWinningPositions(reusableAllWinPositions);
+        }
 
         yield return waitWinAnimation;
 
