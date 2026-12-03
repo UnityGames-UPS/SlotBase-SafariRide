@@ -17,6 +17,9 @@ internal class PickBonusController : MonoBehaviour
     [SerializeField] private float phase1OpenAnimDelay = 0.6f;
     [SerializeField] private float phase1PostRevealDelay = 1.5f;
 
+    [Header("Orientation")]
+    [SerializeField] private OrientationChange orientationChange;
+
     [Header("Phase 2 - Grid Reveal Screen")]
     [SerializeField] private GameObject phase2Screen;
     [SerializeField] private List<Button> gridFlowerButtons = new List<Button>();
@@ -58,6 +61,88 @@ internal class PickBonusController : MonoBehaviour
     [SerializeField] private float comboPulseExpandScale = 1.1f;
     [SerializeField] private float comboPulseStepDuration = 0.25f;
 
+    [Header("Phase 2 - Portrait Grid Reveal Screen")]
+    [SerializeField] private Phase2ViewRefs portraitPhase2 = new Phase2ViewRefs();
+
+    [Serializable]
+    private sealed class Phase2ViewRefs
+    {
+        [SerializeField] private GameObject screen;
+        [SerializeField] private List<Button> gridFlowerButtons = new List<Button>();
+        [SerializeField] private List<ImageAnimation> gridFlowerOpenAnimations = new List<ImageAnimation>();
+        [SerializeField] private List<Image> gridCellDarkOverlays = new List<Image>();
+        [SerializeField] private TMP_Text picksRemainingText;
+        [SerializeField] private TMP_Text picksPlayedText;
+
+        [Header("Animal Combo Highlights (index 0 = 2-match, 1 = 3-match, etc.)")]
+        [SerializeField] private List<GameObject> bunnyHighlights = new List<GameObject>();
+        [SerializeField] private List<GameObject> foxHighlights = new List<GameObject>();
+        [SerializeField] private List<GameObject> bullHighlights = new List<GameObject>();
+        [SerializeField] private List<GameObject> horseHighlights = new List<GameObject>();
+        [SerializeField] private List<GameObject> lionHighlights = new List<GameObject>();
+
+        [Header("Animal Combo Panels (Whole Banner Objects)")]
+        [SerializeField] private Transform bunnyComboPanel;
+        [SerializeField] private Transform foxComboPanel;
+        [SerializeField] private Transform bullComboPanel;
+        [SerializeField] private Transform horseComboPanel;
+        [SerializeField] private Transform lionComboPanel;
+
+        internal GameObject Screen => screen;
+        internal List<Button> GridFlowerButtons => gridFlowerButtons;
+        internal List<ImageAnimation> GridFlowerOpenAnimations => gridFlowerOpenAnimations;
+        internal List<Image> GridCellDarkOverlays => gridCellDarkOverlays;
+        internal TMP_Text PicksRemainingText => picksRemainingText;
+        internal TMP_Text PicksPlayedText => picksPlayedText;
+        internal List<GameObject> BunnyHighlights => bunnyHighlights;
+        internal List<GameObject> FoxHighlights => foxHighlights;
+        internal List<GameObject> BullHighlights => bullHighlights;
+        internal List<GameObject> HorseHighlights => horseHighlights;
+        internal List<GameObject> LionHighlights => lionHighlights;
+        internal Transform BunnyComboPanel => bunnyComboPanel;
+        internal Transform FoxComboPanel => foxComboPanel;
+        internal Transform BullComboPanel => bullComboPanel;
+        internal Transform HorseComboPanel => horseComboPanel;
+        internal Transform LionComboPanel => lionComboPanel;
+        internal List<Color> InitialDarkOverlayColors { get; } = new List<Color>();
+
+        internal void SetReferences(
+            GameObject screenObj,
+            List<Button> flowerButtons,
+            List<ImageAnimation> flowerOpenAnimations,
+            List<Image> cellDarkOverlays,
+            TMP_Text remainingText,
+            TMP_Text playedText,
+            List<GameObject> bunny,
+            List<GameObject> fox,
+            List<GameObject> bull,
+            List<GameObject> horse,
+            List<GameObject> lion,
+            Transform bunnyPanel,
+            Transform foxPanel,
+            Transform bullPanel,
+            Transform horsePanel,
+            Transform lionPanel)
+        {
+            screen = screenObj;
+            gridFlowerButtons = flowerButtons;
+            gridFlowerOpenAnimations = flowerOpenAnimations;
+            gridCellDarkOverlays = cellDarkOverlays;
+            picksRemainingText = remainingText;
+            picksPlayedText = playedText;
+            bunnyHighlights = bunny;
+            foxHighlights = fox;
+            bullHighlights = bull;
+            horseHighlights = horse;
+            lionHighlights = lion;
+            bunnyComboPanel = bunnyPanel;
+            foxComboPanel = foxPanel;
+            bullComboPanel = bullPanel;
+            horseComboPanel = horsePanel;
+            lionComboPanel = lionPanel;
+        }
+    }
+
     private static readonly int[] Phase1PickOptions = { 5, 8, 10, 12, 15 };
 
     // Hook for left/right animal combo banner highlighting (next step)
@@ -75,7 +160,9 @@ internal class PickBonusController : MonoBehaviour
     private readonly List<PickBonusRevealData> sortedReveals = new List<PickBonusRevealData>();
     private readonly List<int> phase1OtherPicks = new List<int>(4);
     private readonly HashSet<int> openedGridCells = new HashSet<int>();
-    private readonly List<Color> initialDarkOverlayColors = new List<Color>();
+    private readonly Phase2ViewRefs landscapePhase2 = new Phase2ViewRefs();
+    private Phase2ViewRefs activePhase2;
+    private Phase2ViewRefs ActivePhase2 => activePhase2 ?? landscapePhase2;
     private readonly List<int> remainingCellIndices = new List<int>();
     private readonly List<ImageAnimation> pendingRemainingAnims = new List<ImageAnimation>();
     private readonly Dictionary<ImageAnimation, Action<int>> activeAnimHandlers = new Dictionary<ImageAnimation, Action<int>>();
@@ -92,11 +179,33 @@ internal class PickBonusController : MonoBehaviour
 
     private void Awake()
     {
+        InitializeLandscapePhase2Refs();
         CacheWaitTimers();
         BindButtons();
         CacheDarkOverlayColors();
         CacheComboPanelScales();
         CacheAnimalSpritePool();
+    }
+
+    private void InitializeLandscapePhase2Refs()
+    {
+        landscapePhase2.SetReferences(
+            phase2Screen,
+            gridFlowerButtons,
+            gridFlowerOpenAnimations,
+            gridCellDarkOverlays,
+            picksRemainingText,
+            picksPlayedText,
+            bunnyHighlights,
+            foxHighlights,
+            bullHighlights,
+            horseHighlights,
+            lionHighlights,
+            bunnyComboPanel,
+            foxComboPanel,
+            bullComboPanel,
+            horseComboPanel,
+            lionComboPanel);
     }
 
     private void OnValidate()
@@ -133,11 +242,18 @@ internal class PickBonusController : MonoBehaviour
 
     private void CacheComboPanelScales()
     {
-        CacheComboPanelScale(bunnyComboPanel);
-        CacheComboPanelScale(foxComboPanel);
-        CacheComboPanelScale(bullComboPanel);
-        CacheComboPanelScale(horseComboPanel);
-        CacheComboPanelScale(lionComboPanel);
+        CacheComboPanelScalesForView(landscapePhase2);
+        CacheComboPanelScalesForView(portraitPhase2);
+    }
+
+    private void CacheComboPanelScalesForView(Phase2ViewRefs view)
+    {
+        if (view == null) return;
+        CacheComboPanelScale(view.BunnyComboPanel);
+        CacheComboPanelScale(view.FoxComboPanel);
+        CacheComboPanelScale(view.BullComboPanel);
+        CacheComboPanelScale(view.HorseComboPanel);
+        CacheComboPanelScale(view.LionComboPanel);
     }
 
     private void CacheComboPanelScale(Transform panel)
@@ -150,17 +266,28 @@ internal class PickBonusController : MonoBehaviour
 
     private void CacheDarkOverlayColors()
     {
-        initialDarkOverlayColors.Clear();
-        for (int i = 0; i < gridCellDarkOverlays.Count; i++)
+        CacheDarkOverlayColorsForView(landscapePhase2);
+        CacheDarkOverlayColorsForView(portraitPhase2);
+    }
+
+    private static void CacheDarkOverlayColorsForView(Phase2ViewRefs view)
+    {
+        if (view == null) return;
+        view.InitialDarkOverlayColors.Clear();
+        for (int i = 0; i < view.GridCellDarkOverlays.Count; i++)
         {
-            initialDarkOverlayColors.Add(gridCellDarkOverlays[i] != null ? gridCellDarkOverlays[i].color : Color.clear);
+            view.InitialDarkOverlayColors.Add(view.GridCellDarkOverlays[i] != null ? view.GridCellDarkOverlays[i].color : Color.clear);
         }
     }
 
     private void BindButtons()
     {
         BindIndexedButtons(treeFlowerButtons, OnTreeFlowerClicked);
-        BindIndexedButtons(gridFlowerButtons, OnGridFlowerClicked);
+        BindIndexedButtons(landscapePhase2.GridFlowerButtons, OnGridFlowerClicked);
+        if (portraitPhase2 != null)
+        {
+            BindIndexedButtons(portraitPhase2.GridFlowerButtons, OnGridFlowerClicked);
+        }
     }
 
     private static void BindIndexedButtons(List<Button> buttons, Action<int> onClicked)
@@ -189,7 +316,8 @@ internal class PickBonusController : MonoBehaviour
         phase1Picked = false;
         isPhase2Active = false;
 
-        if (phase2Screen != null) phase2Screen.SetActive(false);
+        if (landscapePhase2.Screen != null) landscapePhase2.Screen.SetActive(false);
+        if (portraitPhase2 != null && portraitPhase2.Screen != null) portraitPhase2.Screen.SetActive(false);
         if (phase1PicksPopupText != null) phase1PicksPopupText.gameObject.SetActive(false);
 
         for (int i = 0; i < treeFlowerAnimations.Count; i++)
@@ -350,8 +478,14 @@ internal class PickBonusController : MonoBehaviour
         runningAnimalCounts.Clear();
         openedGridCells.Clear();
 
+        bool usePortrait = orientationChange != null
+            && orientationChange.CurrentMode == OrientationChange.OrientationMode.MobilePortrait;
+        activePhase2 = usePortrait ? portraitPhase2 : landscapePhase2;
+        Phase2ViewRefs inactivePhase2 = usePortrait ? landscapePhase2 : portraitPhase2;
+
         if (phase1Screen != null) phase1Screen.SetActive(false);
-        if (phase2Screen != null) phase2Screen.SetActive(true);
+        if (inactivePhase2 != null && inactivePhase2.Screen != null) inactivePhase2.Screen.SetActive(false);
+        if (ActivePhase2.Screen != null) ActivePhase2.Screen.SetActive(true);
 
         sortedReveals.Clear();
         if (completionData != null && completionData.revealed != null)
@@ -360,22 +494,27 @@ internal class PickBonusController : MonoBehaviour
             sortedReveals.Sort((a, b) => a.index.CompareTo(b.index));
         }
 
-        for (int i = 0; i < gridFlowerButtons.Count; i++)
+        List<Button> buttons = ActivePhase2.GridFlowerButtons;
+        List<ImageAnimation> openAnims = ActivePhase2.GridFlowerOpenAnimations;
+        List<Image> darkOverlays = ActivePhase2.GridCellDarkOverlays;
+        List<Color> initialOverlayColors = ActivePhase2.InitialDarkOverlayColors;
+
+        for (int i = 0; i < buttons.Count; i++)
         {
-            if (i < gridFlowerOpenAnimations.Count && gridFlowerOpenAnimations[i] != null)
+            if (i < openAnims.Count && openAnims[i] != null)
             {
-                gridFlowerOpenAnimations[i].StopAnimation();
+                openAnims[i].StopAnimation();
             }
 
-            if (i < gridCellDarkOverlays.Count && gridCellDarkOverlays[i] != null && i < initialDarkOverlayColors.Count)
+            if (i < darkOverlays.Count && darkOverlays[i] != null && i < initialOverlayColors.Count)
             {
-                gridCellDarkOverlays[i].color = initialDarkOverlayColors[i];
+                darkOverlays[i].color = initialOverlayColors[i];
             }
 
-            if (gridFlowerButtons[i] != null)
+            if (buttons[i] != null)
             {
-                gridFlowerButtons[i].interactable = true;
-                gridFlowerButtons[i].gameObject.SetActive(true);
+                buttons[i].interactable = true;
+                buttons[i].gameObject.SetActive(true);
 
                 Image cellImage = GetCellImage(i);
                 if (cellImage != null && closedFlowerSprite != null)
@@ -395,7 +534,7 @@ internal class PickBonusController : MonoBehaviour
     {
         if (!isPhase2Active || isRevealingStep) return;
         if (currentRevealStep >= sortedReveals.Count) return;
-        if (clickedIndex < 0 || clickedIndex >= gridFlowerButtons.Count) return;
+        if (clickedIndex < 0 || clickedIndex >= ActivePhase2.GridFlowerButtons.Count) return;
         if (openedGridCells.Contains(clickedIndex)) return;
 
         AudioManager.Instance?.PlayFlowerTap();
@@ -411,18 +550,22 @@ internal class PickBonusController : MonoBehaviour
         currentRevealStep++;
         UpdatePhase2Counters();
 
-        if (cellIndex >= 0 && cellIndex < gridFlowerButtons.Count && gridFlowerButtons[cellIndex] != null)
+        List<Button> buttons = ActivePhase2.GridFlowerButtons;
+        List<Image> darkOverlays = ActivePhase2.GridCellDarkOverlays;
+        List<ImageAnimation> openAnims = ActivePhase2.GridFlowerOpenAnimations;
+
+        if (cellIndex >= 0 && cellIndex < buttons.Count && buttons[cellIndex] != null)
         {
-            gridFlowerButtons[cellIndex].interactable = false;
+            buttons[cellIndex].interactable = false;
         }
 
-        if (cellIndex >= 0 && cellIndex < gridCellDarkOverlays.Count && gridCellDarkOverlays[cellIndex] != null)
+        if (cellIndex >= 0 && cellIndex < darkOverlays.Count && darkOverlays[cellIndex] != null)
         {
-            gridCellDarkOverlays[cellIndex].color = openedDarkOverlayColor;
+            darkOverlays[cellIndex].color = openedDarkOverlayColor;
         }
 
-        ImageAnimation cellAnim = (cellIndex >= 0 && cellIndex < gridFlowerOpenAnimations.Count)
-            ? gridFlowerOpenAnimations[cellIndex]
+        ImageAnimation cellAnim = (cellIndex >= 0 && cellIndex < openAnims.Count)
+            ? openAnims[cellIndex]
             : null;
         bool revealSoundPlayed = false;
         CancelInvoke(nameof(PlayPendingAnimalRevealSound));
@@ -481,7 +624,7 @@ internal class PickBonusController : MonoBehaviour
         if (currentRevealStep >= sortedReveals.Count)
         {
             isPhase2Active = false;
-            foreach (var btn in gridFlowerButtons)
+            foreach (var btn in buttons)
             {
                 if (btn != null) btn.interactable = false;
             }
@@ -533,8 +676,10 @@ internal class PickBonusController : MonoBehaviour
     private IEnumerator RevealRemainingGridCellsRoutine()
     {
         remainingCellIndices.Clear();
+        List<Button> buttons = ActivePhase2.GridFlowerButtons;
+        List<ImageAnimation> openAnims = ActivePhase2.GridFlowerOpenAnimations;
 
-        for (int i = 0; i < gridFlowerButtons.Count; i++)
+        for (int i = 0; i < buttons.Count; i++)
         {
             if (!openedGridCells.Contains(i))
             {
@@ -548,7 +693,7 @@ internal class PickBonusController : MonoBehaviour
         }
 
         AudioManager.Instance?.PlayPickBonusAllReveal();
-        yield return PlayFlowerOpenAnimationsRoutine(remainingCellIndices, gridFlowerOpenAnimations);
+        yield return PlayFlowerOpenAnimationsRoutine(remainingCellIndices, openAnims);
 
         for (int i = 0; i < remainingCellIndices.Count; i++)
         {
@@ -666,14 +811,17 @@ internal class PickBonusController : MonoBehaviour
 
     private Image GetCellImage(int cellIndex)
     {
-        if (cellIndex >= 0 && cellIndex < gridFlowerOpenAnimations.Count && gridFlowerOpenAnimations[cellIndex] != null && gridFlowerOpenAnimations[cellIndex].rendererDelegate != null)
+        List<ImageAnimation> openAnims = ActivePhase2.GridFlowerOpenAnimations;
+        List<Button> buttons = ActivePhase2.GridFlowerButtons;
+
+        if (cellIndex >= 0 && cellIndex < openAnims.Count && openAnims[cellIndex] != null && openAnims[cellIndex].rendererDelegate != null)
         {
-            return gridFlowerOpenAnimations[cellIndex].rendererDelegate;
+            return openAnims[cellIndex].rendererDelegate;
         }
 
-        if (cellIndex >= 0 && cellIndex < gridFlowerButtons.Count && gridFlowerButtons[cellIndex] != null)
+        if (cellIndex >= 0 && cellIndex < buttons.Count && buttons[cellIndex] != null)
         {
-            return gridFlowerButtons[cellIndex].image;
+            return buttons[cellIndex].image;
         }
 
         return null;
@@ -694,17 +842,17 @@ internal class PickBonusController : MonoBehaviour
     private void UpdatePhase2Counters()
     {
         int remaining = Mathf.Max(0, sortedReveals.Count - currentRevealStep);
-        if (picksRemainingText != null) picksRemainingText.text = remaining.ToString();
-        if (picksPlayedText != null) picksPlayedText.text = currentRevealStep.ToString();
+        if (ActivePhase2.PicksRemainingText != null) ActivePhase2.PicksRemainingText.text = remaining.ToString();
+        if (ActivePhase2.PicksPlayedText != null) ActivePhase2.PicksPlayedText.text = currentRevealStep.ToString();
     }
 
     private void HideAllAnimalHighlights()
     {
-        SetHighlightListActive(bunnyHighlights, -1);
-        SetHighlightListActive(foxHighlights, -1);
-        SetHighlightListActive(bullHighlights, -1);
-        SetHighlightListActive(horseHighlights, -1);
-        SetHighlightListActive(lionHighlights, -1);
+        SetHighlightListActive(ActivePhase2.BunnyHighlights, -1);
+        SetHighlightListActive(ActivePhase2.FoxHighlights, -1);
+        SetHighlightListActive(ActivePhase2.BullHighlights, -1);
+        SetHighlightListActive(ActivePhase2.HorseHighlights, -1);
+        SetHighlightListActive(ActivePhase2.LionHighlights, -1);
     }
 
     private void UpdateAnimalHighlight(string animalId, int count)
@@ -731,11 +879,11 @@ internal class PickBonusController : MonoBehaviour
     {
         if (string.IsNullOrEmpty(animalId)) return null;
 
-        if (string.Equals(animalId, "rabbit", StringComparison.OrdinalIgnoreCase)) return bunnyHighlights;
-        if (string.Equals(animalId, "fox", StringComparison.OrdinalIgnoreCase)) return foxHighlights;
-        if (string.Equals(animalId, "buffalo", StringComparison.OrdinalIgnoreCase)) return bullHighlights;
-        if (string.Equals(animalId, "horse", StringComparison.OrdinalIgnoreCase)) return horseHighlights;
-        if (string.Equals(animalId, "lion", StringComparison.OrdinalIgnoreCase)) return lionHighlights;
+        if (string.Equals(animalId, "rabbit", StringComparison.OrdinalIgnoreCase)) return ActivePhase2.BunnyHighlights;
+        if (string.Equals(animalId, "fox", StringComparison.OrdinalIgnoreCase)) return ActivePhase2.FoxHighlights;
+        if (string.Equals(animalId, "buffalo", StringComparison.OrdinalIgnoreCase)) return ActivePhase2.BullHighlights;
+        if (string.Equals(animalId, "horse", StringComparison.OrdinalIgnoreCase)) return ActivePhase2.HorseHighlights;
+        if (string.Equals(animalId, "lion", StringComparison.OrdinalIgnoreCase)) return ActivePhase2.LionHighlights;
         return null;
     }
 
@@ -743,11 +891,11 @@ internal class PickBonusController : MonoBehaviour
     {
         StopComboPanelAnimations();
 
-        TryAnimateComboPanel(bunnyHighlights, bunnyComboPanel);
-        TryAnimateComboPanel(foxHighlights, foxComboPanel);
-        TryAnimateComboPanel(bullHighlights, bullComboPanel);
-        TryAnimateComboPanel(horseHighlights, horseComboPanel);
-        TryAnimateComboPanel(lionHighlights, lionComboPanel);
+        TryAnimateComboPanel(ActivePhase2.BunnyHighlights, ActivePhase2.BunnyComboPanel);
+        TryAnimateComboPanel(ActivePhase2.FoxHighlights, ActivePhase2.FoxComboPanel);
+        TryAnimateComboPanel(ActivePhase2.BullHighlights, ActivePhase2.BullComboPanel);
+        TryAnimateComboPanel(ActivePhase2.HorseHighlights, ActivePhase2.HorseComboPanel);
+        TryAnimateComboPanel(ActivePhase2.LionHighlights, ActivePhase2.LionComboPanel);
     }
 
     private void TryAnimateComboPanel(List<GameObject> highlights, Transform panel)
